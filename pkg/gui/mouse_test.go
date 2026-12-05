@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/MaxTeng1204/brewdeck/pkg/commands"
+	"github.com/MaxTeng1204/lazybrew/pkg/commands"
 	"github.com/charmbracelet/x/ansi"
 )
 

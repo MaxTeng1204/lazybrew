@@ -5,7 +5,7 @@ Guidance for AI coding agents working on this repository. Adapted from
 
 ## Project overview
 
-Brewdeck is a keyboard-driven terminal UI for Homebrew on macOS, with a
+Lazybrew is a keyboard-driven terminal UI for Homebrew on macOS, with a
 lazygit-inspired list and details layout. It uses Go 1.26 or newer, Bubble Tea v2,
 Bubbles v2, Lip Gloss v2, and a pseudo-terminal for interactive Homebrew commands.
 
@@ -46,9 +46,9 @@ no `justfile` or Makefile.
 - `go test ./... -run '^TestName$'` — run a focused test.
 - `go test -race ./...` — run all tests with the race detector, as CI does.
 - `go vet ./...` — run static checks.
-- `GOOS=darwin GOARCH=arm64 go build -o /tmp/brewdeck-arm64 .` — build for
+- `GOOS=darwin GOARCH=arm64 go build -o /tmp/lazybrew-arm64 .` — build for
   Apple Silicon, as CI does.
-- `GOOS=darwin GOARCH=amd64 go build -o /tmp/brewdeck-amd64 .` — build for
+- `GOOS=darwin GOARCH=amd64 go build -o /tmp/lazybrew-amd64 .` — build for
   Intel Macs, as CI does.
 
 For Go changes, run formatting, vet, race tests, and both macOS builds before
@@ -158,7 +158,7 @@ readability, and test coverage. For each actionable finding, give the file and
 line, explain when the issue occurs, and describe its impact. When there are no
 actionable findings, say so and briefly name the areas you checked.
 
-Prioritize Brewdeck regressions that affect users:
+Prioritize Lazybrew regressions that affect users:
 
 - Keep Homebrew command arguments, package identity, and confirmation intact.
 - Check that asynchronous results respect the current request and that command

@@ -11,7 +11,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
-	"github.com/MaxTeng1204/brewdeck/pkg/commands"
+	"github.com/MaxTeng1204/lazybrew/pkg/commands"
 )
 
 type page int

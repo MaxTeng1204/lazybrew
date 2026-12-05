@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MaxTeng1204/brewdeck/pkg/commands"
+	"github.com/MaxTeng1204/lazybrew/pkg/commands"
 )
 
 func fakeBrew(t *testing.T, body string) string {
