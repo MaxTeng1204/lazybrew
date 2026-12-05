@@ -1,0 +1,253 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/charmbracelet/x/ansi"
+)
+
+const (
+	formula = "Formula"
+	cask    = "Cask"
+)
+
+type entry struct {
+	name, kind, version, latest, status, description string
+	installed, pinned                                bool
+}
+
+var (
+	identifierPart = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+@-]*$`)
+	commandWord    = regexp.MustCompile(`^[a-zA-Z0-9._+@/=-]+$`)
+)
+
+func validIdentifier(name string, partCounts ...int) bool {
+	parts := strings.Split(name, "/")
+	return slices.Contains(partCounts, len(parts)) && !slices.ContainsFunc(parts, func(part string) bool {
+		return !identifierPart.MatchString(part)
+	})
+}
+
+func plainOutput(s string) string {
+	s = ansi.Strip(strings.ReplaceAll(s, "\r\n", "\n"))
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t':
+			return ' '
+		case r == '\n':
+			return r
+		case unicode.IsControl(r):
+			return -1
+		default:
+			return r
+		}
+	}, s)
+}
+
+func showCommand(args []string) string {
+	words := []string{"brew"}
+	for _, arg := range args {
+		if !commandWord.MatchString(arg) {
+			arg = "'" + strings.ReplaceAll(arg, "'", "'\"'\"'") + "'"
+		}
+		words = append(words, arg)
+	}
+	return strings.Join(words, " ")
+}
+
+func readBrew(path string, args ...string) (string, string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = 2 * time.Second
+	cmd.Env = append(cmd.Environ(), "HOMEBREW_NO_COLOR=1", "HOMEBREW_NO_AUTO_UPDATE=1")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.Output()
+	output, warnings := strings.TrimSpace(plainOutput(string(stdout))), strings.TrimSpace(plainOutput(stderr.String()))
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return output, warnings, fmt.Errorf("%s: %w", showCommand(args), err)
+	}
+	return output, warnings, nil
+}
+
+func readJSON[T any](path string, result *T, args ...string) error {
+	output, stderr, err := readBrew(path, args...)
+	if err != nil {
+		return errors.Join(err, stderrError(stderr))
+	}
+	if err := json.Unmarshal([]byte(output), result); err != nil {
+		return fmt.Errorf("%s returned invalid JSON: %w", showCommand(args), err)
+	}
+	return nil
+}
+
+func stderrError(stderr string) error {
+	if stderr == "" {
+		return nil
+	}
+	return errors.New(stderr)
+}
+
+func installedEntries(path string) ([]entry, error) {
+	var inventory struct {
+		Formulae []struct {
+			Name      string
+			FullName  string `json:"full_name"`
+			Desc      string
+			Revision  int
+			Pinned    bool
+			Versions  struct{ Stable string }
+			Installed []struct{ Version string }
+		}
+		Casks []struct {
+			Token     string
+			FullToken string `json:"full_token"`
+			Desc      string
+			Version   string
+			Installed string
+			Pinned    bool
+		}
+	}
+	err := readJSON(path, &inventory, "info", "--json=v2", "--installed")
+	var rows []entry
+	for _, f := range inventory.Formulae {
+		name := f.FullName
+		if name == "" {
+			name = f.Name
+		}
+		if !validIdentifier(name, 1, 3) || len(f.Installed) == 0 {
+			continue
+		}
+		var versions []string
+		for _, installed := range f.Installed {
+			versions = append(versions, installed.Version)
+		}
+		latest := f.Versions.Stable
+		if latest != "" && f.Revision > 0 {
+			latest += "_" + strconv.Itoa(f.Revision)
+		}
+		rows = append(rows, entry{name: name, kind: formula, version: strings.Join(versions, ", "), latest: latest,
+			description: f.Desc, installed: true, pinned: f.Pinned})
+	}
+	for _, c := range inventory.Casks {
+		name := c.FullToken
+		if name == "" {
+			name = c.Token
+		}
+		if !validIdentifier(name, 1, 3) || c.Installed == "" {
+			continue
+		}
+		rows = append(rows, entry{name: name, kind: cask, version: c.Installed, latest: c.Version,
+			description: c.Desc, installed: true, pinned: c.Pinned})
+	}
+	return rows, err
+}
+
+func outdatedEntries(path string) ([]entry, error) {
+	type outdated struct {
+		Name      string
+		Installed []string `json:"installed_versions"`
+		Current   string   `json:"current_version"`
+		Pinned    bool
+	}
+	var inventory struct{ Formulae, Casks []outdated }
+	err := readJSON(path, &inventory, "outdated", "--json=v2")
+	var rows []entry
+	for kind, packages := range map[string][]outdated{formula: inventory.Formulae, cask: inventory.Casks} {
+		for _, p := range packages {
+			if validIdentifier(p.Name, 1, 3) {
+				rows = append(rows, entry{name: p.Name, kind: kind, version: strings.Join(p.Installed, ", "),
+					latest: p.Current, installed: true, pinned: p.Pinned})
+			}
+		}
+	}
+	return rows, err
+}
+
+func serviceEntries(path string) ([]entry, error) {
+	var services []struct {
+		Name, Status, User, File string
+		ExitCode                 *int `json:"exit_code"`
+	}
+	err := readJSON(path, &services, "services", "list", "--json")
+	var rows []entry
+	for _, s := range services {
+		if !validIdentifier(s.Name, 1, 3) {
+			continue
+		}
+		var details []string
+		if s.User != "" {
+			details = append(details, "User  "+s.User)
+		}
+		if s.File != "" {
+			details = append(details, "File  "+s.File)
+		}
+		if s.ExitCode != nil && *s.ExitCode != 0 {
+			details = append(details, fmt.Sprintf("Last exit code  %d", *s.ExitCode))
+		}
+		rows = append(rows, entry{name: s.Name, kind: "Service", status: s.Status, description: strings.Join(details, "\n")})
+	}
+	return rows, err
+}
+
+func tapEntries(path string) ([]entry, error) {
+	output, stderr, err := readBrew(path, "tap")
+	var rows []entry
+	for name := range strings.Lines(output) {
+		name = strings.TrimSpace(name)
+		if validIdentifier(name, 2) {
+			rows = append(rows, entry{name: name, kind: "Tap"})
+		}
+	}
+	if err != nil {
+		return rows, errors.Join(err, stderrError(stderr))
+	}
+	return rows, nil
+}
+
+func searchEntries(path, query string) ([]entry, error) {
+	var rows [2][]entry
+	var errs [2]error
+	var group sync.WaitGroup
+	for i, kind := range []string{formula, cask} {
+		group.Go(func() {
+			output, stderr, err := readBrew(path, "search", "--"+strings.ToLower(kind), "--", query)
+			if err != nil {
+				if !strings.Contains("\n"+stderr, "\nError: No formulae or casks found for ") {
+					errs[i] = errors.Join(err, stderrError(stderr))
+				}
+				return
+			}
+			for line := range strings.Lines(output) {
+				parts := strings.Fields(line)
+				if len(parts) == 0 || !validIdentifier(parts[0], 1, 3) {
+					continue
+				}
+				name := parts[0]
+				// Homebrew shortens exact tap-qualified matches in search output.
+				if validIdentifier(query, 3) {
+					name = query
+				}
+				rows[i] = append(rows[i], entry{name: name, kind: kind})
+			}
+		})
+	}
+	group.Wait()
+	return append(rows[0], rows[1]...), errors.Join(errs[:]...)
+}
