@@ -151,6 +151,21 @@ After completing and verifying a feature or fix, commit the finished changes
 and push them to the branch's configured remote without waiting for a separate
 request.
 
+## Code Review Rules
+
+Post a short, written assessment on every PR review. Cover correctness,
+readability, and test coverage. For each actionable finding, give the file and
+line, explain when the issue occurs, and describe its impact. When there are no
+actionable findings, say so and briefly name the areas you checked.
+
+Prioritize Brewdeck regressions that affect users:
+
+- Keep Homebrew command arguments, package identity, and confirmation intact.
+- Check that asynchronous results respect the current request and that command
+  output, cancellation, and inventory refresh still work.
+- For changed behavior, check that a focused regression test covers the failure
+  it is meant to prevent.
+
 ## Keep searches scoped to the project
 
 Start searches in the working tree. Do not scan the host filesystem from `/`.
