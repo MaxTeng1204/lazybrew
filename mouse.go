@@ -27,8 +27,7 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 	}
 
 	layout := m.layout(len(m.footer()))
-	listVisible := layout.wide || m.mode == browseMode || layout.commandHeight > 0
-	if listVisible && msg.X < layout.left && msg.Y >= 2 && msg.Y < 2+layout.listHeight {
+	if layout.showsList(m.mode) && msg.X < layout.left && msg.Y >= 2 && msg.Y < 2+layout.listHeight {
 		row := -1
 		if msg.X >= 2 && msg.X < layout.left-2 && msg.Y >= 5 && msg.Y < 1+layout.listHeight {
 			row = m.clickedRow(msg.Y - 5)
@@ -51,18 +50,52 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		}
 		return nil
 	}
-	if m.mode == browseMode && layout.detailHeight > 0 {
-		inDetails := layout.wide && msg.X >= layout.left && msg.Y >= 2 && msg.Y < 2+layout.detailHeight
-		if !layout.wide {
-			inDetails = msg.Y >= 2+layout.listHeight && msg.Y < 2+layout.listHeight+layout.detailHeight
-		}
-		if inDetails {
-			title, body := m.summary(layout.right - 4)
-			m.showOutput(title, body)
-			m.gPending = false
-		}
+	top, height := layout.detailBounds(m.mode)
+	if m.mode == browseMode && (!layout.wide || msg.X >= layout.left) && msg.Y >= top && msg.Y < top+height {
+		title, body := m.summary(layout.right - 4)
+		m.showOutput(title, body)
+		m.gPending = false
 	}
 	return nil
+}
+
+func (m *model) handleWheel(msg tea.MouseWheelMsg, l layout) {
+	if !m.fitsTerminal() || msg.X < 0 || msg.X >= m.width {
+		return
+	}
+	delta := m.output.MouseWheelDelta
+	switch msg.Button {
+	case tea.MouseWheelUp:
+		delta = -delta
+	case tea.MouseWheelDown:
+	default:
+		return
+	}
+
+	top, height := l.detailBounds(m.mode)
+	commandTop := top + height
+	inDetails := (!l.wide || msg.X >= l.left) && msg.Y >= top && msg.Y < commandTop
+	inCommand := msg.Y >= commandTop && msg.Y < commandTop+l.commandHeight
+	switch {
+	case inCommand || (inDetails && l.commandHeight == 0 && m.mode == outputMode):
+		m.output.SetYOffset(m.output.YOffset() + delta)
+	case inDetails && (m.mode == browseMode || l.commandHeight > 0):
+		_, body := m.summary(l.right - 4)
+		lines := strings.Count(body, "\n") + 1
+		offset := detailScrollOffset(m.detailOffset, lines, height)
+		m.detailOffset = detailScrollOffset(offset+delta, lines, height)
+	case m.mode == browseMode && msg.X < l.left && msg.Y >= 2 && msg.Y < 2+l.listHeight && len(m.visible) > 0:
+		m.gPending = false
+		if delta < 0 {
+			m.table.MoveUp(-delta)
+		} else {
+			m.table.MoveDown(delta)
+		}
+	}
+}
+
+func detailScrollOffset(offset, lines, height int) int {
+	return min(max(0, offset), max(0, lines-(height-3)))
 }
 
 func (m model) clickedRow(y int) int {
