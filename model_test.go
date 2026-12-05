@@ -175,11 +175,7 @@ func TestContextualShortcutsRunDirectly(t *testing.T) {
 		}
 		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 		m = updateModel(m, test.key)
-		command := showCommand(m.pending.args)
-		if test.wantMode == outputMode {
-			command = strings.SplitN(m.output.GetContent(), "\n", 2)[0]
-		}
-		if m.mode != test.wantMode || command != test.command || m.running {
+		if m.mode != test.wantMode || showCommand(m.pending.args) != test.command || m.running != (test.wantMode == outputMode) {
 			t.Errorf("%q did not open the expected command: %v", test.key.String(), m.pending)
 		}
 	}

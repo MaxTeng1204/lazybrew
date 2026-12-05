@@ -29,7 +29,7 @@ Press **Enter** to inspect a selection or open a Maintenance command. Use **/** 
 
 For packages, use **i** to install, **u** to upgrade, **p** to pin or unpin, and **Del** to uninstall. Secondary shortcuts include **d** for dependencies, **D** for dependents, **R** to reinstall, and **L/X** to link or unlink formulae. **Del** also removes a selected tap. On a Mac keyboard, use **Fn+Delete** for **Del**.
 
-Commands that change state show their arguments and wait for **y**. Homebrew runs them in the original terminal so its progress and prompts stay available. Press **Esc** to cancel. Services use the current user's launch agents. Upgrades follow Homebrew's default eligibility rules, including how Homebrew treats pinned packages and self-updating casks.
+Action shortcuts show the full command in a compact pane below the package view. Commands that change state wait for **y**, and **Esc** cancels confirmation. Live output stays in the pane; type responses to prompts and press **Enter** to send them. **Ctrl+C** interrupts the command, and **PgUp/PgDn** or **Home/End** scroll the output. After completion, **Esc** closes the pane. The pane retains the latest 256 KiB of output. Services use the current user's launch agents. Upgrades follow Homebrew's default eligibility rules, including how Homebrew treats pinned packages and self-updating casks.
 
 Brewfile actions accept a relative or absolute file path. The default is `Brewfile` in the working directory. Export fails if the destination already exists. Check and install execute the Brewfile as Ruby, so use a file you trust.
 

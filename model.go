@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	"os/exec"
+	"io"
 	"slices"
 	"strings"
 
@@ -51,35 +51,33 @@ type pageLoaded struct {
 	err     error
 }
 
-type outputLoaded struct {
-	request uint64
-	body    string
-}
-
 type commandFinished struct {
 	args []string
 	err  error
 }
 
 type model struct {
-	brew                    string
-	width, height           int
-	page                    page
-	pages                   [pageCount]pageState
-	visible                 []entry
-	table                   table.Model
-	input                   textinput.Model
-	output                  viewport.Model
-	mode                    mode
-	inputKind               inputKind
-	previousFilter          string
-	inputError              string
-	pending                 action
-	gPending                bool
-	outputTitle             string
-	outputRequest, sequence uint64
-	notice                  string
-	running                 bool
+	brew           string
+	width, height  int
+	page           page
+	pages          [pageCount]pageState
+	visible        []entry
+	table          table.Model
+	input          textinput.Model
+	output         viewport.Model
+	mode           mode
+	inputKind      inputKind
+	previousFilter string
+	inputError     string
+	pending        action
+	gPending       bool
+	outputTitle    string
+	sequence       uint64
+	notice         string
+	running        bool
+	commandPane    bool
+	command        *commandSession
+	commandLog     string
 }
 
 func newModel(brew string) model {
@@ -249,49 +247,35 @@ func (m *model) syncTable(keepSelection bool) {
 }
 
 func (m *model) showOutput(title, body string) {
-	m.outputRequest = 0
+	m.commandPane = false
 	m.mode, m.outputTitle = outputMode, title
 	m.output.SetContent(body)
 	m.output.GotoTop()
 }
 
-func (m *model) inspect(a action) tea.Cmd {
-	title := showCommand(a.args)
-	m.showOutput(a.label, title+"\n\nRunning…")
-	m.sequence++
-	m.outputRequest = m.sequence
-	request, brew := m.sequence, m.brew
-	return func() tea.Msg {
-		output, stderr, err := readBrew(brew, a.args...)
-		parts := []string{title}
-		if output != "" {
-			parts = append(parts, output)
-		}
-		if stderr != "" {
-			parts = append(parts, stderr)
-		}
-		if err != nil {
-			parts = append(parts, err.Error())
-		} else if output == "" && stderr == "" {
-			parts = append(parts, "Command completed with no output.")
-		}
-		return outputLoaded{request, strings.Join(parts, "\n\n")}
-	}
+func (m *model) runCommand(a action) tea.Cmd {
+	m.pending = a
+	m.commandLog = ""
+	m.showOutput(a.label, showCommand(a.args))
+	m.commandPane = true
+	m.running = true
+	m.notice = "Running " + showCommand(a.args) + "…"
+	layout := m.layout(len(m.footer()))
+	return startCommand(m.brew, slices.Clone(a.args), m.width-4, layout.commandHeight-3)
 }
 
-func (m *model) runConfirmed() tea.Cmd {
-	args := m.pending.args
-	m.running = true
-	m.mode = browseMode
-	m.notice = "Running " + showCommand(args) + "…"
-	return tea.ExecProcess(exec.Command(m.brew, args...), func(err error) tea.Msg {
-		return commandFinished{args: args, err: err}
-	})
+func (m *model) writeCommand(input string) {
+	if m.command != nil && input != "" {
+		if _, err := io.WriteString(m.command.terminal, input); err != nil {
+			m.notice = plainOutput(fmt.Sprintf("Could not send input: %v", err))
+		}
+	}
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	footerRows := len(m.footer())
+	previousLayout := m.layout(footerRows)
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
@@ -303,18 +287,45 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.syncTable(true)
 			}
 		}
-	case outputLoaded:
-		if m.mode == outputMode && msg.request == m.outputRequest {
-			m.output.SetContent(msg.body)
-			m.output.GotoTop()
+	case commandStarted:
+		m.command = msg.session
+		m.resize(m.width, m.height)
+		cmd = m.command.read()
+	case commandOutput:
+		follow := m.output.AtBottom()
+		m.commandLog += string(msg)
+		// shortcut: retain the latest 256 KiB, add disk-backed history if full build logs are needed.
+		if len(m.commandLog) > 256*1024 {
+			m.commandLog = m.commandLog[len(m.commandLog)-256*1024:]
 		}
+		body := plainOutput(strings.ReplaceAll(strings.ReplaceAll(m.commandLog, "\r\n", "\n"), "\r", "\n"))
+		m.output.SetContent(showCommand(m.pending.args) + "\n\n" + body)
+		if follow {
+			m.output.GotoBottom()
+		}
+		cmd = m.command.read()
 	case commandFinished:
+		follow := m.output.AtBottom()
 		m.running = false
+		m.command = nil
 		m.notice = "Completed  " + showCommand(msg.args)
 		if msg.err != nil {
 			m.notice = plainOutput(fmt.Sprintf("Failed  %s (%v)", showCommand(msg.args), msg.err))
 		}
-		cmd = m.refreshAfterCommand()
+		m.output.SetContent(m.output.GetContent() + "\n\n" + m.notice)
+		if follow {
+			m.output.GotoBottom()
+		}
+		if m.pending.confirm {
+			cmd = m.refreshAfterCommand()
+		}
+	case tea.PasteMsg:
+		if m.running {
+			m.writeCommand(msg.Content)
+		} else if m.mode == inputMode {
+			m.input, cmd = m.input.Update(msg)
+			m.applyFilter()
+		}
 	case tea.KeyPressMsg:
 		cmd = m.handleKey(msg)
 	default:
@@ -323,7 +334,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.applyFilter()
 		}
 	}
-	if footerRows != len(m.footer()) {
+	if footerRows != len(m.footer()) || previousLayout != m.layout(len(m.footer())) {
 		m.resize(m.width, m.height)
 	}
 	return m, cmd
@@ -332,6 +343,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	key := msg.String()
 	if m.running {
+		switch key {
+		case "pgup", "pgdown", "home", "end":
+			if key == "home" {
+				m.output.GotoTop()
+			} else if key == "end" {
+				m.output.GotoBottom()
+			} else {
+				m.output, _ = m.output.Update(msg)
+			}
+		default:
+			m.writeCommand(commandInput(msg))
+		}
 		return nil
 	}
 	if key == "ctrl+c" || (!m.fitsTerminal() && key == "q") {
@@ -373,7 +396,7 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case confirmMode:
 		switch key {
 		case "y", "Y":
-			return m.runConfirmed()
+			return m.runCommand(m.pending)
 		case "esc", "n", "q":
 			m.mode = browseMode
 		case "home":

@@ -1,0 +1,159 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/creack/pty"
+)
+
+func nextCommandEvent(t *testing.T, session *commandSession) tea.Msg {
+	t.Helper()
+	select {
+	case msg := <-session.events:
+		return msg
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for command output")
+		return nil
+	}
+}
+
+func startTestCommand(t *testing.T, m model, cmd tea.Cmd) model {
+	t.Helper()
+	msg := cmd()
+	started, ok := msg.(commandStarted)
+	if !ok {
+		t.Fatalf("command failed to start: %+v", msg)
+	}
+	t.Cleanup(func() {
+		started.session.terminal.Write([]byte{3})
+		go func() {
+			for range started.session.events {
+			}
+		}()
+		started.session.terminal.Close()
+	})
+	return updateModel(m, msg)
+}
+
+func TestCommandPaneStreamsOutputAndAcceptsHiddenInput(t *testing.T) {
+	brew := fakeBrew(t, `
+stty -echo
+printf 'working...\nPassword: '
+IFS= read -r response
+if [ "$response" != 'secret' ]; then exit 3; fi
+printf '\naccepted\n'
+printf 'test failure\n' >&2
+exit 7
+`)
+	m := newModel(brew)
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
+	m = updateModel(m, tea.KeyPressMsg{Code: 'R', Text: "R"})
+	if m.mode != confirmMode || !m.commandPane || !strings.Contains(m.output.GetContent(), "brew reinstall --formula git") {
+		t.Fatal("the command should appear in the pane before confirmation")
+	}
+	next, cmd := m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	m = startTestCommand(t, next.(model), cmd)
+	session := m.command
+	for !strings.Contains(m.commandLog, "Password: ") {
+		m = updateModel(m, nextCommandEvent(t, session))
+	}
+	if !m.running || !strings.Contains(m.output.GetContent(), "working...") {
+		t.Fatal("output should be visible before the command finishes")
+	}
+	m = updateModel(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	size, err := pty.GetsizeFull(session.terminal)
+	if err != nil || int(size.Cols) != m.output.Width() || int(size.Rows) != m.output.Height() {
+		t.Fatalf("the terminal should follow the pane size: %+v, %v", size, err)
+	}
+	m = updateModel(m, tea.PasteMsg{Content: "secret"})
+	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	for m.running {
+		m = updateModel(m, nextCommandEvent(t, session))
+	}
+	body := m.output.GetContent()
+	if !strings.Contains(body, "accepted") || !strings.Contains(body, "test failure") || !strings.Contains(body, "exit status 7") || strings.Contains(body, "secret") {
+		t.Fatalf("output or hidden input was mishandled: %q", body)
+	}
+	if m.mode != outputMode || !m.commandPane || !m.pages[installedPage].loading {
+		t.Fatal("keep the result visible and refresh inventory after a state-changing command")
+	}
+	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.mode != browseMode || m.layout(len(m.footer())).commandHeight != 0 {
+		t.Fatal("Escape should close the completed command pane")
+	}
+}
+
+func TestCommandInterrupt(t *testing.T) {
+	brew := fakeBrew(t, `
+printf 'ready\n'
+read -r response
+`)
+	m := newModel(brew)
+	cmd := m.runCommand(inspect("", "", "Test command", "info"))
+	m = startTestCommand(t, m, cmd)
+	session := m.command
+	for !strings.Contains(m.commandLog, "ready") {
+		m = updateModel(m, nextCommandEvent(t, session))
+	}
+	m = updateModel(m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	for m.running {
+		m = updateModel(m, nextCommandEvent(t, session))
+	}
+	if !strings.Contains(m.notice, "Failed") || m.mode != outputMode {
+		t.Fatal("Ctrl+C should interrupt the child and keep Brewdeck open")
+	}
+}
+
+func TestCommandStartFailure(t *testing.T) {
+	m := newModel("/missing/brew")
+	cmd := m.runCommand(inspect("", "", "Information", "info"))
+	m = updateModel(m, cmd())
+	if m.running || m.mode != outputMode || !strings.Contains(m.output.GetContent(), "Failed") {
+		t.Fatal("a start failure should be shown without leaving the pane stuck running")
+	}
+}
+
+func TestCommandOutputPreservesScrollAndStripsSplitEscapes(t *testing.T) {
+	m := newModel("/unused/brew")
+	m.runCommand(inspect("", "", "Test output", "info"))
+	m.resize(m.width, m.height)
+	m.command = &commandSession{events: make(chan tea.Msg)}
+	m = updateModel(m, commandOutput(strings.Repeat("line\n", 50)+"\x1b[31"))
+	m = updateModel(m, commandOutput("mcolored output\x1b[0m"))
+	if strings.Contains(m.output.GetContent(), "\x1b") || !strings.Contains(m.output.GetContent(), "colored output") {
+		t.Fatal("escape sequences split across reads must be stripped")
+	}
+	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyHome})
+	m = updateModel(m, commandOutput("\nmore output\n"))
+	if !m.output.AtTop() {
+		t.Fatal("new output should not jump away from the user's scroll position")
+	}
+	m = updateModel(m, commandFinished{args: []string{"info"}})
+	if !m.output.AtTop() {
+		t.Fatal("completion should preserve the user's scroll position")
+	}
+}
+
+func TestCompactCommandPaneFitsTerminal(t *testing.T) {
+	for _, size := range [][2]int{{44, 14}, {70, 18}, {80, 24}, {132, 35}} {
+		for _, mode := range []mode{confirmMode, outputMode} {
+			m := newModel("/unused/brew")
+			m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
+			m.choose(change("R", "reinstall", "Reinstall package", "reinstall", "--formula", "owner/tap/package-with-a-long-name"))
+			m.mode, m.running = mode, mode == outputMode
+			m.resize(size[0], size[1])
+			screen := m.render()
+			if w, h := lipgloss.Size(screen); w != size[0] || h != size[1] {
+				t.Errorf("command pane at %dx%d rendered %dx%d:\n%s", size[0], size[1], w, h, screen)
+			}
+			layout := m.layout(len(m.footer()))
+			if layout.commandHeight > 8 || layout.commandHeight > layout.listHeight || !strings.Contains(screen, "Installed") && size[0] >= 76 {
+				t.Errorf("the command pane should be compact and preserve the package view at %dx%d", size[0], size[1])
+			}
+		}
+	}
+}
