@@ -16,7 +16,7 @@ Run from the repo checkout with Go 1.26+, `brew` on your `PATH`, and a 44×14 or
 2. **Check Details.** Select a row with **↑/↓**. See its version, homepage, license, and dependencies when available. Press **Enter** for Homebrew’s full info.
 3. **Run an action.** Press **i** to install or **u** to upgrade. Review the command, then press **y** to confirm or **Esc** to cancel.
 
-Use **Tab** to move between Installed, Outdated, Discover, Services, Taps, and Maintenance. Press **?** for shortcuts and **q** to quit.
+Use **Tab** to move between Installed, Outdated, Discover, Services, Taps, and Maintenance. Press **?** to open the shortcut popup, **Esc** to close it, and **q** to quit from the main view.
 
 **The command log stays below Details.** Press **o** to focus it, scroll with **PgUp/PgDn**, and press **Esc** to return to browsing. Use **Ctrl+C** to interrupt a running command.
 
