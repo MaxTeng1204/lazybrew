@@ -44,6 +44,7 @@ const (
 	inputMode
 	confirmMode
 	outputMode
+	helpMode
 )
 
 type pageLoaded struct {
@@ -503,11 +504,15 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.output, cmd = m.output.Update(msg)
 			return cmd
 		}
-	case outputMode:
+	case outputMode, helpMode:
 		output := m.activeOutput()
 		switch key {
 		case "esc", "h", "q":
 			m.mode = browseMode
+		case "?":
+			if m.mode == helpMode {
+				m.mode = browseMode
+			}
 		case "home":
 			output.GotoTop()
 		case "G", "end":
@@ -544,8 +549,10 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.switchPage((m.page + pageCount - 1) % pageCount)
 	case "?":
 		m.showOutput("Keyboard help", m.keyboardHelp())
+		m.mode = helpMode
 	case "o":
 		m.focusCommandLog()
+
 	case "ctrl+f":
 		return tea.Batch(m.switchPage(discoverPage), m.openInput(searchInput))
 	case "/":
