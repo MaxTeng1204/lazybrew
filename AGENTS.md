@@ -9,20 +9,27 @@ Brewdeck is a keyboard-driven terminal UI for Homebrew on macOS, with a
 lazygit-inspired list and details layout. It uses Go 1.26 or newer, Bubble Tea v2,
 Bubbles v2, Lip Gloss v2, and a pseudo-terminal for interactive Homebrew commands.
 
-The application is a single `package main` in the repository root:
+The layout follows lazygit and lazydocker's small root entry point and
+responsibility-based packages:
 
 - `main.go` — startup, platform checks, and locating `brew`.
-- `model.go` — Bubble Tea `Init`, `Update`, page state, navigation, and refreshes.
-- `view.go` — `View`, layout, rendering, footer, and keyboard help.
-- `mouse.go` — click handling, wheel scrolling, and pane focus.
-- `actions.go` — contextual actions, confirmation, and input handling.
-- `brew.go` — Homebrew reads, parsing, identifiers, and output sanitization.
-- `command.go` — interactive command execution, PTY events, input, and resizing.
-- `*_test.go` — unit and command integration tests, using a fake `brew`.
+- `pkg/commands/homebrew.go` — Homebrew reads, data types, parsing, identifier
+  validation, command display, and output sanitization.
+- `pkg/commands/homebrew_test.go` — Homebrew unit tests using a fake `brew`.
+- `pkg/gui/model.go` — Bubble Tea `Init`, `Update`, page state, navigation,
+  and refreshes; `NewModel` constructs the UI for the root entry point.
+- `pkg/gui/view.go` — `View`, layout, rendering, footer, and keyboard help.
+- `pkg/gui/mouse.go` — click handling, wheel scrolling, and pane focus.
+- `pkg/gui/actions.go` — contextual actions, confirmation, and input handling.
+- `pkg/gui/command.go` — interactive command execution, PTY messages, input,
+  and resizing; this stays with the UI because it produces Bubble Tea events.
+- `pkg/gui/*_test.go` — UI and command integration tests using a fake `brew`.
 - `.github/workflows/ci.yml` — verification and macOS builds.
 
-Keep this structure. Reuse existing helpers and components before adding new
-packages, dependencies, or abstractions.
+Dependencies flow from `main` to `gui` to `commands`. Keep Homebrew reads
+independent of the UI; `commands` must not import `gui` or Bubble Tea. Reuse
+existing helpers and components before adding packages, dependencies, or
+abstractions.
 
 ## Common commands
 
@@ -89,12 +96,12 @@ Prefer the existing message and channel flow for model updates.
 ## Preserve Homebrew command safety
 
 Use `exec.Command` or `exec.CommandContext` with argument slices, as the
-existing helpers do. `showCommand` formats commands for display; it is not
-an execution mechanism.
+existing helpers do. `commands.ShowCommand` formats commands for display; it
+is not an execution mechanism.
 
-Validate package and tap names with `validIdentifier`. Preserve qualified
-`owner/tap/name` identities and explicit formula/cask flags. Search queries
-remain a single argument after `--`; Brewfile paths remain a single
+Validate package and tap names with `commands.ValidIdentifier`. Preserve
+qualified `owner/tap/name` identities and explicit formula/cask flags. Search
+queries remain a single argument after `--`; Brewfile paths remain a single
 `--file=...` argument.
 
 Use `change` for actions that modify Homebrew state. Show the full command
@@ -104,19 +111,20 @@ executes Brewfiles as Ruby, including for `bundle check`. Keep export from
 overwriting an existing Brewfile.
 
 Retain read timeouts, stderr and exit errors, partial results, terminal output
-sanitization through `plainOutput`, and inventory refreshes after changes.
-Preserve interactive input, Ctrl+C interruption, PTY resizing and cleanup,
-and the latest 256 KiB command output limit.
+sanitization through `commands.PlainOutput`, and inventory refreshes after
+changes. Preserve interactive input, Ctrl+C interruption, PTY resizing and
+cleanup, and the latest 256 KiB command output limit.
 
 ## Test conventions
 
 Use the standard `testing` package and the existing `t.Fatal`, `t.Fatalf`, and
 `t.Errorf` style. Do not add an assertion dependency for a few tests.
 
-Use `fakeBrew(t, body)` from `brew_test.go` for subprocess tests; it creates an
-executable in `t.TempDir()`. Tests must not modify the developer's Homebrew
-installation or services. Use `newModel` and `updateModel` for state tests,
-and `startTestCommand` and `nextCommandEvent` for interactive command tests.
+Use the package's `fakeBrew(t, body)` from `homebrew_test.go` for subprocess
+tests; it creates an executable in `t.TempDir()`. Tests must not modify the
+developer's Homebrew installation or services. In `pkg/gui`, use `NewModel`
+and `updateModel` for state tests, and `startTestCommand` and `nextCommandEvent`
+for interactive command tests.
 `updateModel` discards returned commands; explicitly execute and feed back
 messages when a test needs asynchronous results.
 
@@ -131,10 +139,11 @@ Keep keyboard access and help consistent with mouse behavior.
 ## Keep documentation and shortcuts in sync
 
 Update `README.md` when user-visible behavior, commands, or shortcuts change.
-Keep action definitions in `actions.go`, key handling in `model.go`, help and
-footer text in `view.go`, mouse handling in `mouse.go`, and relevant tests
-consistent. Documentation is maintained directly; there are no generated
-keybinding cheatsheets or translation files.
+Keep action definitions in `pkg/gui/actions.go`, key handling in
+`pkg/gui/model.go`, help and footer text in `pkg/gui/view.go`, mouse handling
+in `pkg/gui/mouse.go`, and relevant tests consistent. Documentation is
+maintained directly; there are no generated keybinding cheatsheets or
+translation files.
 
 Use branch names such as `feat/package-search` and Conventional Commits such
 as `feat: add package search`, following the README.

@@ -7,6 +7,7 @@ import (
 	"runtime"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/MaxTeng1204/brewdeck/pkg/gui"
 )
 
 func main() {
@@ -26,7 +27,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Brewdeck could not find brew on PATH. Load your Homebrew shellenv and try again.")
 		os.Exit(1)
 	}
-	if _, err := tea.NewProgram(newModel(brew)).Run(); err != nil {
+	if _, err := tea.NewProgram(gui.NewModel(brew)).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "brewdeck:", err)
 		os.Exit(1)
 	}

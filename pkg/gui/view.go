@@ -1,4 +1,4 @@
-package main
+package gui
 
 import (
 	"fmt"
@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/MaxTeng1204/brewdeck/pkg/commands"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -136,25 +137,25 @@ func (m *model) resize(width, height int) {
 	m.logView.SetHeight(layout.commandHeight - 3)
 	if m.command != nil {
 		if err := m.command.resize(m.logView.Width(), m.logView.Height()); err != nil {
-			m.notice = plainOutput(fmt.Sprintf("Could not resize command terminal: %v", err))
+			m.notice = commands.PlainOutput(fmt.Sprintf("Could not resize command terminal: %v", err))
 		}
 	}
 }
 
-func (m model) tableRow(row entry) table.Row {
+func (m model) tableRow(row commands.Entry) table.Row {
 	switch m.page {
 	case servicesPage:
-		return table.Row{row.name, " " + row.status}
+		return table.Row{row.Name, " " + row.Status}
 	case tapsPage, maintenancePage:
-		return table.Row{row.name}
+		return table.Row{row.Name}
 	default:
-		kind := row.kind
-		if row.pinned {
+		kind := row.Kind
+		if row.Pinned {
 			kind += " •"
-		} else if m.page == discoverPage && row.installed {
+		} else if m.page == discoverPage && row.Installed {
 			kind += " ✓"
 		}
-		return table.Row{row.name, " " + kind}
+		return table.Row{row.Name, " " + kind}
 	}
 }
 
@@ -370,30 +371,30 @@ func (m model) summary(width int) (string, string) {
 	if !ok {
 		return "Details", ""
 	}
-	lines := []string{heading.Render(row.name)}
-	if row.kind != "" {
-		status := row.kind
-		if row.pinned {
+	lines := []string{heading.Render(row.Name)}
+	if row.Kind != "" {
+		status := row.Kind
+		if row.Pinned {
 			status += " · pinned"
-		} else if row.installed {
+		} else if row.Installed {
 			status += " · installed"
 		}
-		if row.status != "" {
-			status += " · " + row.status
+		if row.Status != "" {
+			status += " · " + row.Status
 		}
 		lines = append(lines, status)
 	}
-	if row.version != "" {
-		lines = append(lines, "Installed  "+row.version)
+	if row.Version != "" {
+		lines = append(lines, "Installed  "+row.Version)
 	}
-	if row.latest != "" {
-		lines = append(lines, "Available  "+row.latest)
+	if row.Latest != "" {
+		lines = append(lines, "Available  "+row.Latest)
 	}
-	if row.description != "" {
-		lines = append(lines, row.description)
+	if row.Description != "" {
+		lines = append(lines, row.Description)
 	}
-	if details := row.details; details != nil {
-		if details.unavailable {
+	if details := row.Details; details != nil {
+		if details.Unavailable {
 			lines = append(lines, "Package metadata unavailable · Enter for brew info")
 		}
 		for _, field := range []struct{ label, value string }{
@@ -403,17 +404,17 @@ func (m model) summary(width int) (string, string) {
 			{"Dependencies", strings.Join(slices.Concat(details.Dependencies, details.DependsOn.Formula, details.DependsOn.Cask), ", ")},
 			{"Build dependencies", strings.Join(details.BuildDependencies, ", ")},
 		} {
-			if value := strings.TrimSpace(plainOutput(field.value)); value != "" {
+			if value := strings.TrimSpace(commands.PlainOutput(field.value)); value != "" {
 				lines = append(lines, field.label+"  "+value)
 			}
 		}
-		if caveats := strings.TrimSpace(plainOutput(details.Caveats)); caveats != "" {
+		if caveats := strings.TrimSpace(commands.PlainOutput(details.Caveats)); caveats != "" {
 			lines = append(lines, "", "Notes", caveats)
 		}
-	} else if m.page == discoverPage && !row.installed {
+	} else if m.page == discoverPage && !row.Installed {
 		lines = append(lines, "Loading package metadata…")
 	}
-	if m.page == outdatedPage && row.kind == cask && !m.installedInventoryReady() {
+	if m.page == outdatedPage && row.Kind == commands.Cask && !m.installedInventoryReady() {
 		lines = append(lines, "", "Reload the installed inventory to manage this cask.")
 	}
 	return "Details", lipgloss.Wrap(strings.Join(lines, "\n"), width, "")
