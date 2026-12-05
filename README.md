@@ -1,4 +1,4 @@
-# Brewdeck
+# Lazybrew
 
 Find packages, check licenses, and run Homebrew from one macOS terminal view.
 

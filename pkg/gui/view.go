@@ -8,7 +8,7 @@ import (
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/MaxTeng1204/brewdeck/pkg/commands"
+	"github.com/MaxTeng1204/lazybrew/pkg/commands"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -195,7 +195,7 @@ func (m model) render() string {
 	}
 	footer := m.footer()
 	layout := m.layout(len(footer))
-	top := heading.Foreground(gold).Render(" BREWDECK ") + " Homebrew package manager"
+	top := heading.Foreground(gold).Render(" LAZYBREW ") + " Homebrew package manager"
 
 	detailTitle, detail := m.detailView(layout, layout.detailHeight)
 	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused()

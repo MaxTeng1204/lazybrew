@@ -1,4 +1,4 @@
-module github.com/MaxTeng1204/brewdeck
+module github.com/MaxTeng1204/lazybrew
 
 go 1.26.0
 

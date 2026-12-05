@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/MaxTeng1204/brewdeck/pkg/commands"
+	"github.com/MaxTeng1204/lazybrew/pkg/commands"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/creack/pty"
 )
@@ -125,7 +125,7 @@ read -r response
 		m = updateModel(m, nextCommandEvent(t, session))
 	}
 	if !strings.Contains(m.notice, "Failed") || m.mode != outputMode {
-		t.Fatal("Ctrl+C should interrupt the child and keep Brewdeck open")
+		t.Fatal("Ctrl+C should interrupt the child and keep Lazybrew open")
 	}
 }
 
