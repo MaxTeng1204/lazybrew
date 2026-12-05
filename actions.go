@@ -22,6 +22,17 @@ type shortcut struct {
 	key, hint string
 }
 
+func (s shortcut) keyLabel() string {
+	switch s.key {
+	case "enter":
+		return "Enter"
+	case "delete":
+		return "Del"
+	default:
+		return s.key
+	}
+}
+
 type action struct {
 	shortcut
 	label   string
@@ -78,7 +89,7 @@ func (m model) actions() []action {
 		if selected {
 			actions = append([]action{
 				inspect("enter", "info", "Tap information", "tap-info", row.name),
-				change("d", "remove", "Remove tap", "untap", row.name),
+				change("delete", "remove", "Remove tap", "untap", row.name),
 			}, actions...)
 		}
 		return actions
@@ -115,10 +126,10 @@ func packageActions(row entry) []action {
 	flag := "--" + strings.ToLower(row.kind)
 	actions := []action{
 		inspect("enter", "info", "Package information", "info", flag, row.name),
-		inspect("D", "deps", "Dependency tree", "deps", "--tree", flag, row.name),
+		inspect("d", "deps", "Dependency tree", "deps", "--tree", flag, row.name),
 	}
 	if row.kind == formula {
-		actions = append(actions, inspect("w", "dependents", "Installed dependents", "uses", "--installed", "--formula", row.name))
+		actions = append(actions, inspect("D", "dependents", "Installed dependents", "uses", "--installed", "--formula", row.name))
 	}
 	if !row.installed {
 		return append(actions, change("i", "install", "Install package", "install", flag, row.name))
@@ -132,8 +143,8 @@ func packageActions(row entry) []action {
 		)
 	}
 	actions = append(actions,
-		change("r", "reinstall", "Reinstall package", "reinstall", flag, row.name),
-		change("d", "uninstall", "Uninstall package", "uninstall", flag, row.name),
+		change("R", "reinstall", "Reinstall package", "reinstall", flag, row.name),
+		change("delete", "uninstall", "Uninstall package", "uninstall", flag, row.name),
 	)
 	if row.kind == formula {
 		actions = append(actions,
