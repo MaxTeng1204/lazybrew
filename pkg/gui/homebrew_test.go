@@ -1,4 +1,4 @@
-package main
+package gui
 
 import (
 	"os"
@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/MaxTeng1204/brewdeck/pkg/commands"
 )
 
 func fakeBrew(t *testing.T, body string) string {
@@ -30,11 +32,11 @@ case "$*" in
   *) exit 2;;
 esac
 `)
-	m := newModel(brew)
+	m := NewModel(brew)
 	m = updateModel(m, m.Init()())
 	m = updateModel(m, m.switchPage(outdatedPage)())
 	outdated, found := m.selected()
-	if !found || outdated.name != "acme/tools/editor" || outdated.latest != "2.0,20" {
+	if !found || outdated.Name != "acme/tools/editor" || outdated.Latest != "2.0,20" {
 		t.Fatalf("outdated cask should keep the installed tap identity: %+v", outdated)
 	}
 	_, summary := m.summary(80)
@@ -43,17 +45,17 @@ esac
 	}
 	m = updateModel(m, m.switchPage(servicesPage)())
 	service, found := m.selected()
-	if !found || service.status != "started" || !strings.Contains(service.description, "Last exit code  1") {
+	if !found || service.Status != "started" || !strings.Contains(service.Description, "Last exit code  1") {
 		t.Fatalf("service data was lost: %+v", service)
 	}
 	m = updateModel(m, m.switchPage(tapsPage)())
 	tap, found := m.selected()
-	if !found || tap.name != "acme/tools" {
+	if !found || tap.Name != "acme/tools" {
 		t.Fatalf("tap missing: %+v", tap)
 	}
 	m.switchPage(installedPage)
 	git := m.visible[1]
-	if !git.pinned || git.latest != "2.55_2" || git.version != "2.54" {
+	if !git.Pinned || git.Latest != "2.55_2" || git.Version != "2.54" {
 		t.Fatalf("formula pin or version data was lost: %+v", git)
 	}
 	m.table.SetCursor(1)
@@ -73,10 +75,10 @@ case "$*" in
   *) exit 2;;
 esac
 `)
-	m := newModel(brew)
+	m := NewModel(brew)
 	m.switchPage(discoverPage)
 	m.pages[discoverPage].query = "new"
-	updated, tick := m.Update(pageLoaded{page: discoverPage, rows: []entry{{name: "acme/tools/new", kind: formula}}})
+	updated, tick := m.Update(pageLoaded{page: discoverPage, rows: []commands.Entry{{Name: "acme/tools/new", Kind: commands.Formula}}})
 	m = updated.(model)
 	if tick == nil || !m.detailsPending {
 		t.Fatal("Discover should queue metadata for the selected package")
@@ -95,37 +97,15 @@ esac
 		}
 	}
 	m.load(discoverPage)
-	m = updateModel(m, pageLoaded{page: discoverPage, request: m.pages[discoverPage].request, rows: []entry{{name: "acme/tools/new", kind: formula}}})
+	m = updateModel(m, pageLoaded{page: discoverPage, request: m.pages[discoverPage].request, rows: []commands.Entry{{Name: "acme/tools/new", Kind: commands.Formula}}})
 	m = updateModel(m, result)
-	if row, _ := m.selected(); row.details != nil {
+	if row, _ := m.selected(); row.Details != nil {
 		t.Fatal("a result from an earlier search must not populate the current selection")
 	}
 }
 
-func TestCatalogSeparatesNoResultsFromFailure(t *testing.T) {
-	brew := fakeBrew(t, `
-case "$*" in
-  'search --formula -- acme/tools/editor') printf '%s\n' 'editor';;
-  'search --cask -- acme/tools/editor')
-    printf '%s\n' 'Warning: test warning' 'Error: No formulae or casks found for "editor".' >&2
-    exit 1;;
-  'search --formula -- --help') printf '%s\n' 'help2man';;
-  'search --cask -- --help') printf '%s\n' 'network failure' >&2; exit 1;;
-  *) exit 2;;
-esac
-`)
-	rows, err := searchEntries(brew, "acme/tools/editor")
-	if err != nil || len(rows) != 1 || rows[0].name != "acme/tools/editor" || rows[0].kind != formula {
-		t.Fatalf("catalog result was ambiguous: %+v, %v", rows, err)
-	}
-	rows, err = searchEntries(brew, "--help")
-	if err == nil || !strings.Contains(err.Error(), "network failure") || len(rows) != 1 {
-		t.Fatalf("catalog should retain partial results and report a failure: %+v, %v", rows, err)
-	}
-}
-
 func TestTypedInstallAndBrewfileArguments(t *testing.T) {
-	m := newModel("/unused/brew")
+	m := NewModel("/unused/brew")
 	m.switchPage(discoverPage)
 	m.choose(m.actions()[0])
 	m.input.SetValue("--force")
@@ -160,10 +140,10 @@ case "$*" in
     exit 1;;
 esac
 `)
-	m := newModel(brew)
-	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{
-		{name: "python@3.14", kind: formula, installed: true},
-		{name: "bruno", kind: cask, installed: true},
+	m := NewModel(brew)
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
+		{Name: "python@3.14", Kind: commands.Formula, Installed: true},
+		{Name: "bruno", Kind: commands.Cask, Installed: true},
 	}})
 	m.switchPage(discoverPage)
 	for _, test := range []struct {
@@ -178,7 +158,7 @@ esac
 		m = updateModel(m, m.load(discoverPage)())
 		row, selected := m.selected()
 		actions := m.actions()
-		if !selected || row.name != test.query || row.installed != test.installed {
+		if !selected || row.Name != test.query || row.Installed != test.installed {
 			t.Fatalf("incorrect row for %s: %+v", test.query, row)
 		}
 		if !slices.Contains(actions[0].args, test.query) {

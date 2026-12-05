@@ -24,6 +24,10 @@ Maintenance can export, check, or install a Brewfile. Homebrew executes Brewfile
 
 ## Develop
 
+`main.go` starts the app. `pkg/gui` contains the terminal UI and interactive
+command handling; `pkg/commands` contains Homebrew reads and parsing. Tests live
+alongside their packages.
+
 ```sh
 go test -race ./...
 go vet ./...
