@@ -46,8 +46,8 @@ func TestClickRowsAfterScrollingAndResizing(t *testing.T) {
 			m = updateModel(m, key)
 			_, before := m.listView()
 			lines := strings.Split(ansi.Strip(before), "\n")[1:]
-			for y, line := range lines {
-				want := strings.Fields(line)[0]
+			for y := range lines {
+				want := rows[m.listOffset+y].name
 				next := click(m, 2, 5+y)
 				if row, ok := next.selected(); !ok || row.name != want {
 					t.Fatalf("at %dx%d clicking row %d selected %q, want %q", size[0], size[1], y, row.name, want)
@@ -140,17 +140,18 @@ func TestClickCompactAndCommandPanes(t *testing.T) {
 				t.Fatal("clicking output must not target the hidden list")
 			}
 		}
-		m.commandPane = true
-		m.resize(width, 24)
+		m.runCommand(inspect("", "", "Package info", "info", "first"))
+		m = updateModel(m, commandFinished{args: []string{"info", "first"}})
+		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 		layout = m.layout(len(m.footer()))
-		top, height := layout.detailBounds(m.mode)
+		top, height := layout.detailTop(), layout.detailHeight
 		commandX := 2
 		if layout.wide {
 			commandX += layout.left
 		}
 		m = click(m, commandX, top+height+1)
-		if m.mode != outputMode {
-			t.Fatal("clicking the command pane must keep output focused")
+		if !m.commandFocused() {
+			t.Fatal("clicking the command pane must focus the completed log")
 		}
 		m = click(m, 2, 5)
 		if m.mode != browseMode {
@@ -189,6 +190,7 @@ func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 				t.Fatal("wheel up should return Details to the top")
 			}
 			wheel(tea.MouseWheelDown, x, y)
+			m.output.MouseWheelDelta = 1
 			wheel(tea.MouseWheelDown, 2, 5)
 			if m.listOffset == 0 || m.table.Cursor() != m.listOffset || m.detailOffset != 0 {
 				t.Fatal("scrolling a row at the top edge should keep it visible and reset Details")
@@ -207,11 +209,12 @@ func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 				t.Fatal("wheel over expanded output should scroll it, including over a hidden list")
 			}
 
-			m.commandPane, m.running = true, true
+			m.runCommand(inspect("", "", "Package info", "info", "first"))
 			m.resize(width, 24)
-			m.output.GotoBottom()
+			m.logView.SetContent(strings.Repeat("line\n", 40))
+			m.logView.GotoBottom()
 			l = m.layout(len(m.footer()))
-			top, height := l.detailBounds(m.mode)
+			top, height := l.detailTop(), l.detailHeight
 			commandTop := top + height
 			commandX := 2
 			if l.wide {
@@ -220,15 +223,15 @@ func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 			}
 			wheel(tea.MouseWheelUp, 2, 5)
 			wheel(tea.MouseWheelUp, commandX, commandTop+l.commandHeight)
-			if !m.output.AtBottom() || m.table.Cursor() != 0 {
+			if !m.logView.AtBottom() || m.table.Cursor() != 0 {
 				t.Fatal("wheel over the list or status line should leave the running command alone")
 			}
 			wheel(tea.MouseWheelUp, commandX, commandTop+2)
-			if !m.running || m.output.AtBottom() {
+			if !m.running || m.logView.AtBottom() {
 				t.Fatal("wheel over a live command should scroll its output")
 			}
 			wheel(tea.MouseWheelDown, commandX, commandTop+2)
-			if !m.output.AtBottom() {
+			if !m.logView.AtBottom() {
 				t.Fatal("wheel down should return live output to the bottom")
 			}
 		})

@@ -75,6 +75,7 @@ type model struct {
 	table          table.Model
 	input          textinput.Model
 	output         viewport.Model
+	logView        viewport.Model
 	listOffset     int
 	detailOffset   int
 	detailsPending bool
@@ -85,6 +86,7 @@ type model struct {
 	pending        action
 	gPending       bool
 	outputTitle    string
+	logTitle       string
 	sequence       uint64
 	notice         string
 	running        bool
@@ -97,11 +99,12 @@ func newModel(brew string) model {
 	m := model{
 		brew: brew, width: 80, height: 24,
 		table: table.New(table.WithFocused(true), table.WithStyles(tableStyles())),
-		input: textinput.New(), output: viewport.New(),
+		input: textinput.New(), output: viewport.New(), logView: viewport.New(),
 	}
 	m.table.KeyMap.HalfPageUp.SetKeys("ctrl+u")
 	m.table.KeyMap.HalfPageDown.SetKeys("ctrl+d")
 	m.output.SoftWrap = true
+	m.logView.SoftWrap = true
 	m.input.CharLimit = 1024
 	m.input.Prompt = "› "
 	for _, a := range maintenanceActions {
@@ -277,6 +280,23 @@ func (m model) focusedDetails() bool {
 	return m.mode == outputMode && !m.commandPane && m.outputTitle == "Details"
 }
 
+func (m model) commandFocused() bool {
+	return m.mode == outputMode && m.commandPane
+}
+
+func (m *model) focusCommandLog() {
+	if m.logTitle != "" {
+		m.mode, m.commandPane = outputMode, true
+	}
+}
+
+func (m *model) activeOutput() *viewport.Model {
+	if m.commandFocused() {
+		return &m.logView
+	}
+	return &m.output
+}
+
 func (m *model) showOutput(title, body string) {
 	m.commandPane = false
 	m.mode, m.outputTitle = outputMode, title
@@ -287,8 +307,10 @@ func (m *model) showOutput(title, body string) {
 func (m *model) runCommand(a action) tea.Cmd {
 	m.pending = a
 	m.commandLog = ""
-	m.showOutput(a.label, showCommand(a.args))
-	m.commandPane = true
+	m.logTitle = a.label
+	m.logView.SetContent(showCommand(a.args))
+	m.logView.GotoTop()
+	m.mode, m.commandPane = outputMode, true
 	m.running = true
 	m.notice = "Running " + showCommand(a.args) + "…"
 	layout := m.layout(len(m.footer()))
@@ -305,6 +327,7 @@ func (m *model) writeCommand(input string) {
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
+	previousMode := m.mode
 	footerRows := len(m.footer())
 	previousLayout := m.layout(footerRows)
 	previousPage := m.page
@@ -351,29 +374,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize(m.width, m.height)
 		cmd = m.command.read()
 	case commandOutput:
-		follow := m.output.AtBottom()
+		follow := m.logView.AtBottom()
 		m.commandLog += string(msg)
 		// shortcut: retain the latest 256 KiB, add disk-backed history if full build logs are needed.
 		if len(m.commandLog) > 256*1024 {
 			m.commandLog = m.commandLog[len(m.commandLog)-256*1024:]
 		}
 		body := plainOutput(strings.ReplaceAll(strings.ReplaceAll(m.commandLog, "\r\n", "\n"), "\r", "\n"))
-		m.output.SetContent(showCommand(m.pending.args) + "\n\n" + body)
+		m.logView.SetContent(showCommand(m.pending.args) + "\n\n" + body)
 		if follow {
-			m.output.GotoBottom()
+			m.logView.GotoBottom()
 		}
 		cmd = m.command.read()
 	case commandFinished:
-		follow := m.output.AtBottom()
+		follow := m.logView.AtBottom()
 		m.running = false
 		m.command = nil
 		m.notice = "Completed  " + showCommand(msg.args)
 		if msg.err != nil {
 			m.notice = plainOutput(fmt.Sprintf("Failed  %s (%v)", showCommand(msg.args), msg.err))
 		}
-		m.output.SetContent(m.output.GetContent() + "\n\n" + m.notice)
+		m.logView.SetContent(m.logView.GetContent() + "\n\n" + m.notice)
 		if follow {
-			m.output.GotoBottom()
+			m.logView.GotoBottom()
 		}
 		if m.pending.confirm {
 			cmd = m.refreshAfterCommand()
@@ -400,7 +423,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if current, _ := m.selected(); m.page != previousPage || current != previousEntry {
 		m.detailOffset = 0
 	}
-	if footerRows != len(m.footer()) || previousLayout != m.layout(len(m.footer())) {
+	if previousMode != m.mode || footerRows != len(m.footer()) || previousLayout != m.layout(len(m.footer())) {
 		m.resize(m.width, m.height)
 	}
 	m.keepSelectionVisible()
@@ -417,11 +440,11 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		switch key {
 		case "pgup", "pgdown", "home", "end":
 			if key == "home" {
-				m.output.GotoTop()
+				m.logView.GotoTop()
 			} else if key == "end" {
-				m.output.GotoBottom()
+				m.logView.GotoBottom()
 			} else {
-				m.output, _ = m.output.Update(msg)
+				m.logView, _ = m.logView.Update(msg)
 			}
 		default:
 			m.writeCommand(commandInput(msg))
@@ -439,7 +462,7 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			if m.mode == browseMode {
 				m.table.GotoTop()
 			} else {
-				m.output.GotoTop()
+				m.activeOutput().GotoTop()
 			}
 		}
 		m.gPending = !m.gPending
@@ -480,16 +503,17 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			return cmd
 		}
 	case outputMode:
+		output := m.activeOutput()
 		switch key {
 		case "esc", "h", "q":
 			m.mode = browseMode
 		case "home":
-			m.output.GotoTop()
+			output.GotoTop()
 		case "G", "end":
-			m.output.GotoBottom()
+			output.GotoBottom()
 		default:
 			var cmd tea.Cmd
-			m.output, cmd = m.output.Update(msg)
+			*output, cmd = output.Update(msg)
 			return cmd
 		}
 	default:
@@ -519,6 +543,8 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.switchPage((m.page + pageCount - 1) % pageCount)
 	case "?":
 		m.showOutput("Keyboard help", m.keyboardHelp())
+	case "o":
+		m.focusCommandLog()
 	case "ctrl+f":
 		return tea.Batch(m.switchPage(discoverPage), m.openInput(searchInput))
 	case "/":

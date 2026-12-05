@@ -26,7 +26,7 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 	}
 
 	layout := m.layout(len(m.footer()))
-	if layout.showsList(m.mode) && msg.X < layout.left && msg.Y >= 2 && msg.Y < 2+layout.listHeight {
+	if msg.X < layout.left && msg.Y >= 2 && msg.Y < 2+layout.listHeight {
 		row := -1
 		if msg.X >= 2 && msg.X < layout.left-2 && msg.Y >= 5 && msg.Y < 1+layout.listHeight {
 			row = m.listOffset + msg.Y - 5
@@ -44,10 +44,17 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		}
 		return nil
 	}
-	top, height := layout.detailBounds(m.mode)
-	if m.mode == browseMode && (!layout.wide || msg.X >= layout.left) && msg.Y >= top && msg.Y < top+height {
-		title, body := m.summary(layout.right - 4)
-		m.showOutput(title, body)
+	top := layout.detailTop()
+	if m.mode == browseMode && (!layout.wide || msg.X >= layout.left) && msg.Y >= top {
+		switch {
+		case msg.Y < top+layout.detailHeight:
+			title, body := m.summary(layout.right - 4)
+			m.showOutput(title, body)
+		case msg.Y < top+layout.detailHeight+layout.commandHeight:
+			m.focusCommandLog()
+		default:
+			return nil
+		}
 		m.gPending = false
 	}
 	return nil
@@ -66,15 +73,17 @@ func (m *model) handleWheel(msg tea.MouseWheelMsg, l layout) {
 		return
 	}
 
-	top, height := l.detailBounds(m.mode)
+	top, height := l.detailTop(), l.detailHeight
 	commandTop := top + height
 	inRightPane := !l.wide || msg.X >= l.left
 	inDetails := inRightPane && msg.Y >= top && msg.Y < commandTop
 	inCommand := inRightPane && msg.Y >= commandTop && msg.Y < commandTop+l.commandHeight
 	switch {
-	case inCommand || (inDetails && l.commandHeight == 0 && m.mode == outputMode):
+	case inCommand && m.mode != confirmMode:
+		m.logView.SetYOffset(m.logView.YOffset() + delta)
+	case inCommand || (inDetails && m.mode == outputMode && !m.commandFocused()):
 		m.output.SetYOffset(m.output.YOffset() + delta)
-	case inDetails && (m.mode == browseMode || l.commandHeight > 0):
+	case inDetails && (m.mode == browseMode || m.mode == confirmMode || m.commandFocused()):
 		_, body := m.summary(l.right - 4)
 		lines := strings.Count(body, "\n") + 1
 		offset := detailScrollOffset(m.detailOffset, lines, height)

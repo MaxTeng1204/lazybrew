@@ -166,7 +166,6 @@ func (m *model) choose(a action) tea.Cmd {
 			body += "\n\nOnly use a trusted Brewfile. Homebrew executes it as Ruby."
 		}
 		m.showOutput(a.label, body)
-		m.commandPane = true
 		m.mode = confirmMode
 	default:
 		return m.runCommand(a)
