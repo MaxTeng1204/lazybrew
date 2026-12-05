@@ -26,21 +26,30 @@ var (
 
 const helpText = `Navigate
 
-  h/l, 1–6, Tab        Switch tabs
-  j/k, ↑/↓             Move or scroll
+  Tab / Shift+Tab      Next or previous tab
+  ←/→, h/l, 1–6         Switch tabs
+  ↑/↓, j/k              Move or scroll
+  PgUp / PgDn          Move a page
   Ctrl+u / Ctrl+d      Move half a page
-  gg / G               Jump to start or end
+  Home / End, gg / G    Jump to start or end
   Enter                Inspect a row or open a Maintenance command
-  /                    Filter the list or search Discover
-  S                    Search the Homebrew catalog from any tab
-  F                    Filter the current list, including search results
-  R                    Reload the current listing
+  /                    Filter the current list on any tab
+  Ctrl+F               Search the Homebrew catalog from any tab
+  Ctrl+R               Reload the current listing
   e                    Read a listing error
-  h, Esc, q            Leave command output
+  Esc, h, q            Leave command output
   q, Ctrl+C            Quit from the main view
 
-The footer shows the shortcuts for the current tab and selection.
+The footer shows common actions; this help includes every action for the selection.
 Use y to confirm a command or Esc to cancel.`
+
+func (m model) keyboardHelp() string {
+	lines := []string{pageNames[m.page] + " actions", ""}
+	for _, a := range m.actions() {
+		lines = append(lines, fmt.Sprintf("  %-20s %s", a.keyLabel(), a.label))
+	}
+	return strings.Join(lines, "\n") + "\n\n" + helpText
+}
 
 func tableStyles() table.Styles {
 	return table.Styles{
@@ -177,7 +186,7 @@ func (m model) render() string {
 
 	notice := m.notice
 	if err := m.pages[m.page].err; err != nil {
-		notice = "Homebrew reported an error · e details · R retry"
+		notice = "Homebrew reported an error · e details · Ctrl+R retry"
 	} else if m.pages[m.page].loading {
 		notice = "Loading " + strings.ToLower(pageNames[m.page]) + "…  " + notice
 	}
@@ -187,53 +196,60 @@ func (m model) render() string {
 
 func (m model) footer() []string {
 	var keys []shortcut
+	var groups [][]shortcut
 	switch m.mode {
 	case inputMode:
 		keys = []shortcut{{"Enter", "apply"}, {"Esc", "cancel"}}
 	case confirmMode:
-		keys = []shortcut{{"y", "run"}, {"n/Esc", "cancel"}, {"j/k", "scroll"}, {"gg/G", "ends"}}
+		keys = []shortcut{{"y", "run"}, {"n/Esc", "cancel"}, {"↑/↓", "scroll"}}
 	case outputMode:
-		keys = []shortcut{{"j/k", "scroll"}, {"Ctrl+u/d", "page"}, {"gg/G", "ends"}, {"h/Esc", "back"}}
+		keys = []shortcut{{"↑/↓", "scroll"}, {"PgUp/Dn", "page"}, {"Esc", "back"}}
 	default:
 		for _, action := range m.actions() {
+			if m.page == maintenancePage && action.key != "enter" {
+				continue
+			}
+			switch action.key {
+			case "d", "D", "R", "L", "X", "I", "C", "m", "v":
+				continue
+			}
 			keys = append(keys, action.shortcut)
 		}
-		keys = append(keys, shortcut{"h/l", "tabs"}, shortcut{"j/k", "move"}, shortcut{"gg/G", "ends"},
-			shortcut{"Ctrl+u/d", "page"})
-		if m.page == discoverPage {
-			keys = append(keys, shortcut{"/", "search"}, shortcut{"F", "filter"})
-		} else {
-			keys = append(keys, shortcut{"/", "filter"}, shortcut{"S", "search"})
+		if len(keys) > 0 {
+			groups = append(groups, keys)
 		}
+		keys = []shortcut{{"Tab", "tabs"}, {"↑/↓", "move"}, {"/", "filter"}, {"Ctrl+F", "search"}}
 		if m.page != maintenancePage {
-			keys = append(keys, shortcut{"R", "reload"})
+			keys = append(keys, shortcut{"Ctrl+R", "reload"})
 		}
 		if m.pages[m.page].err != nil {
 			keys = append(keys, shortcut{"e", "error"})
 		}
 		keys = append(keys, shortcut{"?", "help"}, shortcut{"q", "quit"})
 	}
+	groups = append(groups, keys)
 
 	width := max(minTerminalWidth, m.width)
 	var lines []string
-	line, used := " ", 1
-	for _, binding := range keys {
-		if binding.key == "enter" {
-			binding.key = "Enter"
+	for _, group := range groups {
+		line, used := " ", 1
+		for _, binding := range group {
+			key := binding.keyLabel()
+			size := ansi.StringWidth(key + " " + binding.hint)
+			switch {
+			case used+2+size > width && used > 1:
+				lines = append(lines, line)
+				line, used = " ", 1
+			case used > 1:
+				line += "  "
+				used += 2
+			}
+			line += hi.Render(key) + " " + binding.hint
+			used += size
 		}
-		size := len(binding.key) + 1 + len(binding.hint)
-		switch {
-		case used+2+size > width && used > 1:
-			lines = append(lines, line)
-			line, used = " ", 1
-		case used > 1:
-			line += "  "
-			used += 2
-		}
-		line += hi.Render(binding.key) + " " + binding.hint
-		used += size
+		lines = append(lines, line)
 	}
-	return append(lines, line)
+	return lines
 }
 
 func panel(title, body string, width, height int, active bool) string {
@@ -267,7 +283,7 @@ func (m model) listView() (string, string) {
 	case state.err != nil:
 		return title, "Press e for error details."
 	case m.page == discoverPage && state.query == "":
-		return title, "Search the Homebrew catalog."
+		return title, "Ctrl+F to search the catalog."
 	case state.filter != "":
 		return title, "No rows match the filter."
 	case m.page == outdatedPage:

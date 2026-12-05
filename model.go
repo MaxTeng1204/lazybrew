@@ -376,7 +376,9 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			return m.runConfirmed()
 		case "esc", "n", "q":
 			m.mode = browseMode
-		case "G":
+		case "home":
+			m.output.GotoTop()
+		case "G", "end":
 			m.output.GotoBottom()
 		default:
 			var cmd tea.Cmd
@@ -387,7 +389,9 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		switch key {
 		case "esc", "h", "q":
 			m.mode = browseMode
-		case "G":
+		case "home":
+			m.output.GotoTop()
+		case "G", "end":
 			m.output.GotoBottom()
 		default:
 			var cmd tea.Cmd
@@ -420,17 +424,12 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "h", "shift+tab", "left":
 		return m.switchPage((m.page + pageCount - 1) % pageCount)
 	case "?":
-		m.showOutput("Keyboard help", helpText)
-	case "S":
+		m.showOutput("Keyboard help", m.keyboardHelp())
+	case "ctrl+f":
 		return tea.Batch(m.switchPage(discoverPage), m.openInput(searchInput))
 	case "/":
-		if m.page == discoverPage {
-			return m.openInput(searchInput)
-		}
 		return m.openInput(filterInput)
-	case "F":
-		return m.openInput(filterInput)
-	case "R":
+	case "ctrl+r":
 		return m.refresh()
 	case "e":
 		if err := m.pages[m.page].err; err != nil {

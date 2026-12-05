@@ -18,7 +18,7 @@ func TestCommandsRequireConfirmation(t *testing.T) {
 	m := newModel("/unused/brew")
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
 	key := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
-	next, cmd := m.Update(key('d'))
+	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyDelete})
 	m = next.(model)
 	if cmd != nil || m.mode != confirmMode || showCommand(m.pending.args) != "brew uninstall --formula git" {
 		t.Fatal("uninstall should show the exact command and wait for confirmation")
@@ -27,7 +27,7 @@ func TestCommandsRequireConfirmation(t *testing.T) {
 	if m.mode != browseMode || m.running {
 		t.Fatal("Escape should cancel without starting Homebrew")
 	}
-	m = updateModel(m, key('d'))
+	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyDelete})
 	next, cmd = m.Update(key('y'))
 	if cmd == nil || !next.(model).running {
 		t.Fatal("y should start the confirmed command")
@@ -37,7 +37,7 @@ func TestCommandsRequireConfirmation(t *testing.T) {
 func TestHiddenConfirmationBlocksCommands(t *testing.T) {
 	m := newModel("/unused/brew")
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
-	m = updateModel(m, tea.KeyPressMsg{Code: 'd', Text: "d"})
+	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyDelete})
 	m = updateModel(m, tea.WindowSizeMsg{Width: minTerminalWidth - 1, Height: minTerminalHeight})
 	next, cmd := m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
 	m = next.(model)
@@ -133,19 +133,26 @@ func TestVimNavigation(t *testing.T) {
 	}
 }
 
-func TestFooterShortcutsRunDirectly(t *testing.T) {
+func TestContextualShortcutsRunDirectly(t *testing.T) {
 	for _, test := range []struct {
 		page     page
 		row      entry
-		key      rune
+		key      tea.KeyPressMsg
 		hint     string
 		command  string
 		wantMode mode
+		inFooter bool
 	}{
-		{outdatedPage, entry{name: "git", kind: formula, installed: true}, 'X', "unlink", "brew unlink --formula git", confirmMode},
-		{discoverPage, entry{}, 'C', "install cask", "brew install --cask", inputMode},
-		{servicesPage, entry{name: "redis"}, 't', "run", "brew services run redis", confirmMode},
-		{tapsPage, entry{}, 'n', "add tap", "brew tap", inputMode},
+		{outdatedPage, entry{name: "git", kind: formula, installed: true}, tea.KeyPressMsg{Code: 'X', Text: "X"}, "unlink", "brew unlink --formula git", confirmMode, false},
+		{discoverPage, entry{}, tea.KeyPressMsg{Code: 'C', Text: "C"}, "install cask", "brew install --cask", inputMode, false},
+		{servicesPage, entry{name: "redis"}, tea.KeyPressMsg{Code: 't', Text: "t"}, "run", "brew services run redis", confirmMode, true},
+		{tapsPage, entry{}, tea.KeyPressMsg{Code: 'n', Text: "n"}, "add tap", "brew tap", inputMode, true},
+		{tapsPage, entry{name: "owner/tap"}, tea.KeyPressMsg{Code: tea.KeyDelete}, "remove", "brew untap owner/tap", confirmMode, true},
+		{installedPage, entry{name: "git", kind: formula, installed: true}, tea.KeyPressMsg{Code: tea.KeyDelete}, "uninstall", "brew uninstall --formula git", confirmMode, true},
+		{installedPage, entry{name: "git", kind: formula, installed: true}, tea.KeyPressMsg{Code: 'd', Text: "d"}, "deps", "brew deps --tree --formula git", outputMode, false},
+		{installedPage, entry{name: "git", kind: formula, installed: true}, tea.KeyPressMsg{Code: 'D', Text: "D"}, "dependents", "brew uses --installed --formula git", outputMode, false},
+		{installedPage, entry{name: "git", kind: formula, installed: true}, tea.KeyPressMsg{Code: 'R', Text: "R"}, "reinstall", "brew reinstall --formula git", confirmMode, false},
+		{maintenancePage, entry{name: "Update Homebrew and taps"}, tea.KeyPressMsg{Code: tea.KeyEnter}, "open", "brew update", confirmMode, true},
 	} {
 		m := newModel("/unused/brew")
 		m.resize(minTerminalWidth, minTerminalHeight)
@@ -158,12 +165,86 @@ func TestFooterShortcutsRunDirectly(t *testing.T) {
 			t.Errorf("%s rendered %dx%d in the minimum terminal", pageNames[test.page], w, h)
 		}
 		footer := ansi.Strip(strings.Join(m.footer(), "\n"))
-		if !strings.Contains(footer, string(test.key)+" "+test.hint) || !strings.Contains(footer, "q quit") {
-			t.Errorf("%s footer omitted a shortcut: %s", pageNames[test.page], footer)
+		label := (shortcut{key: test.key.String()}).keyLabel()
+		if strings.Contains(footer, label+" "+test.hint) != test.inFooter || !strings.Contains(footer, "q quit") {
+			t.Errorf("%s footer has the wrong shortcuts: %s", pageNames[test.page], footer)
 		}
-		m = updateModel(m, tea.KeyPressMsg{Code: test.key, Text: string(test.key)})
-		if m.mode != test.wantMode || showCommand(m.pending.args) != test.command || m.running {
-			t.Errorf("%q did not open the expected command: %v", test.key, m.pending)
+		m = updateModel(m, tea.KeyPressMsg{Code: '?', Text: "?"})
+		if m.mode != outputMode || !strings.Contains(m.output.GetContent(), "  "+label+" ") {
+			t.Errorf("%s help omitted %s", pageNames[test.page], label)
+		}
+		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+		m = updateModel(m, test.key)
+		command := showCommand(m.pending.args)
+		if test.wantMode == outputMode {
+			command = strings.SplitN(m.output.GetContent(), "\n", 2)[0]
+		}
+		if m.mode != test.wantMode || command != test.command || m.running {
+			t.Errorf("%q did not open the expected command: %v", test.key.String(), m.pending)
+		}
+	}
+}
+
+func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
+	for p := installedPage; p < pageCount; p++ {
+		m := newModel("/unused/brew")
+		m.switchPage(p)
+		m.pages[p].filter = "existing filter"
+		m = updateModel(m, tea.KeyPressMsg{Code: '/', Text: "/"})
+		if m.page != p || m.mode != inputMode || m.inputKind != filterInput || m.input.Value() != "existing filter" {
+			t.Errorf("/ should filter %s", pageNames[p])
+		}
+		m.input.SetValue("new filter")
+		m.applyFilter()
+		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+		if m.pages[p].filter != "existing filter" {
+			t.Errorf("Escape should restore the filter on %s", pageNames[p])
+		}
+		m = updateModel(m, tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+		if m.page != discoverPage || m.mode != inputMode || m.inputKind != searchInput {
+			t.Errorf("Ctrl+F should search the catalog from %s", pageNames[p])
+		}
+		m = updateModel(m, tea.KeyPressMsg{Code: 'r', Text: "r"})
+		if m.mode != inputMode || m.input.Value() != "r" || m.running {
+			t.Fatal("typing in search should not trigger an action")
+		}
+	}
+}
+
+func TestReloadKey(t *testing.T) {
+	m := newModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
+	next, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+	m = next.(model)
+	if cmd == nil || m.mode != browseMode || !m.pages[installedPage].loading || m.running {
+		t.Fatal("Ctrl+R should reload without starting a package command")
+	}
+}
+
+func TestFooterGroupsActionsAndNavigation(t *testing.T) {
+	m := newModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
+	footer := m.footer()
+	if len(footer) > 3 || !strings.Contains(ansi.Strip(footer[0]), "Del uninstall") {
+		t.Fatalf("common actions should fit on one row at 80 columns: %v", footer)
+	}
+	if strings.Contains(ansi.Strip(footer[0]), "tabs") || !strings.Contains(ansi.Strip(footer[1]), "Tab tabs") {
+		t.Fatal("navigation should start on its own row")
+	}
+}
+
+func TestHomeAndEndInOutput(t *testing.T) {
+	for _, mode := range []mode{outputMode, confirmMode} {
+		m := newModel("/unused/brew")
+		m.showOutput("Output", strings.Repeat("Some output.\n", 50))
+		m.mode = mode
+		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEnd})
+		if !m.output.AtBottom() || m.mode != mode || m.running {
+			t.Fatalf("End should scroll to the bottom in mode %d", mode)
+		}
+		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyHome})
+		if !m.output.AtTop() || m.mode != mode || m.running {
+			t.Fatalf("Home should scroll to the top in mode %d", mode)
 		}
 	}
 }
