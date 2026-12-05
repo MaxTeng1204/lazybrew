@@ -33,6 +33,26 @@ func TestCommandsRequireConfirmation(t *testing.T) {
 	}
 }
 
+func TestHiddenConfirmationBlocksCommands(t *testing.T) {
+	m := newModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
+	m = updateModel(m, tea.KeyPressMsg{Code: 'd', Text: "d"})
+	m = updateModel(m, tea.WindowSizeMsg{Width: minTerminalWidth - 1, Height: minTerminalHeight})
+	next, cmd := m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	m = next.(model)
+	if cmd != nil || m.running || m.mode != confirmMode {
+		t.Fatal("a command should wait for visible confirmation")
+	}
+
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+	if cmd == nil {
+		t.Fatal("q should quit while the resize message is visible")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("q should emit a quit message")
+	}
+}
+
 func TestOutOfOrderSearchResults(t *testing.T) {
 	m := newModel("/unused/brew")
 	m.switchPage(discoverPage)
@@ -66,5 +86,18 @@ func TestLayoutFitsTerminal(t *testing.T) {
 				t.Errorf("mode %d at %dx%d rendered %dx%d:\n%s", mode, size[0], size[1], w, h, screen)
 			}
 		}
+	}
+}
+
+func TestResizingKeepsSelectedRowVisible(t *testing.T) {
+	m := newModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{
+		{name: "first-package", kind: formula, installed: true},
+		{name: "selected-package", kind: formula, installed: true},
+	}})
+	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m = updateModel(m, tea.WindowSizeMsg{Width: minTerminalWidth, Height: minTerminalHeight})
+	if !strings.Contains(m.table.View(), "selected-package") {
+		t.Fatalf("the selected row should remain visible after resizing: %q", m.table.View())
 	}
 }

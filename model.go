@@ -325,8 +325,11 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.running {
 		return nil
 	}
-	if key == "ctrl+c" {
+	if key == "ctrl+c" || (!m.fitsTerminal() && key == "q") {
 		return tea.Quit
+	}
+	if !m.fitsTerminal() {
+		return nil
 	}
 	switch m.mode {
 	case inputMode:

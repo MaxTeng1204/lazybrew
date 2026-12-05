@@ -10,6 +10,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+const (
+	minTerminalWidth  = 44
+	minTerminalHeight = 14
+)
+
 var (
 	accent   = lipgloss.Color("37")
 	gold     = lipgloss.Color("178")
@@ -66,8 +71,8 @@ type layout struct {
 }
 
 func (m model) layout() layout {
-	height := max(10, m.height-4)
-	width := max(44, m.width)
+	height := max(minTerminalHeight, m.height) - 4
+	width := max(minTerminalWidth, m.width)
 	if width >= 76 {
 		left := width * 45 / 100
 		return layout{left, width - left, height, height, true}
@@ -100,6 +105,7 @@ func (m *model) resize(width, height int) {
 	m.table.SetColumns(columns)
 	m.table.SetWidth(listWidth)
 	m.table.SetHeight(max(2, layout.listHeight-3))
+	m.table.SetCursor(m.table.Cursor())
 	m.input.SetWidth(layout.right - 7)
 	detailHeight := layout.detailHeight
 	if !layout.wide {
@@ -132,9 +138,14 @@ func (m model) View() tea.View {
 	return screen
 }
 
+func (m model) fitsTerminal() bool {
+	return m.width >= minTerminalWidth && m.height >= minTerminalHeight
+}
+
 func (m model) render() string {
-	if m.width < 44 || m.height < 14 {
-		return ansi.Truncate("Resize to 44×14 · q quit", m.width, "…")
+	if !m.fitsTerminal() {
+		message := fmt.Sprintf("Resize to %d×%d · q quit", minTerminalWidth, minTerminalHeight)
+		return ansi.Truncate(message, m.width, "…")
 	}
 	layout := m.layout()
 	top := heading.Foreground(gold).Render(" BREWDECK ") + " Homebrew package manager"
