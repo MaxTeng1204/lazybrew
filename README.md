@@ -4,13 +4,13 @@ Brewdeck is a keyboard-driven terminal UI for Homebrew on macOS, with a lazygit-
 
 ## Run
 
-Install Homebrew and Go 1.26 or newer. Run the app from a checkout of this repository.
+Install Homebrew and Go 1.26 or newer. Make sure `brew` is on your `PATH` and your terminal is at least 44 columns by 14 rows. Run the app from a checkout of this repository.
 
 ```sh
 go run .
 ```
 
-Use `go install .` to install `brewdeck` in your Go binary directory. Brewdeck uses the Homebrew installation selected by your `PATH`.
+Use `go install .` to install `brewdeck` in your Go binary directory. Add that directory to your `PATH` to run `brewdeck` from any directory. Go uses `GOBIN` when set and the `bin` directory of the first `GOPATH` entry otherwise.
 
 ## Manage Homebrew
 
@@ -23,7 +23,7 @@ Use `go install .` to install `brewdeck` in your Go binary directory. Brewdeck u
 | **5 Taps** | See configured taps, inspect them, add an `owner/tap`, or remove a tap. |
 | **6 Maintenance** | Run diagnostics, show configuration, find missing dependencies, list leaf formulae, preview and run cleanup or autoremove, and export, check, or install a Brewfile. |
 
-Use **1–6** or **Tab** to switch tabs, **↑/↓** or **j/k** to move, **Enter** for details, and **a** for available actions. Use **S** to search the catalog, **/** to filter the current list or search in Discover, **F** to filter search results, and **R** to reload. Press **?** for the full key map and **q** to quit.
+Use **1–6** or **Tab** to switch tabs, **↑/↓** or **j/k** to move, and **a** for available actions. Press **Enter** to inspect a selection or choose a Maintenance command. Use **S** to search the catalog, **/** to filter the current list or search in Discover, **F** to filter search results, and **R** to reload. Press **?** for the full key map and **q** to quit.
 
 Commands that change state show their arguments and wait for **y**. Homebrew runs them in the original terminal so its progress and prompts stay available. Press **Esc** to cancel. Services use the current user's launch agents. Upgrades follow Homebrew's default eligibility rules, including how Homebrew treats pinned packages and self-updating casks.
 
