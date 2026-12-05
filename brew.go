@@ -25,6 +25,7 @@ const (
 
 type entry struct {
 	name, kind, version, latest, status, description string
+	inventoryName                                    string
 	installed, pinned                                bool
 }
 
@@ -222,6 +223,14 @@ func tapEntries(path string) ([]entry, error) {
 }
 
 func searchEntries(path, query string) ([]entry, error) {
+	qualified := validIdentifier(query, 3)
+	repository := ""
+	if qualified {
+		parts := strings.Split(query, "/")
+		if strings.EqualFold(parts[0], "homebrew") {
+			repository = strings.TrimPrefix(parts[1], "homebrew-")
+		}
+	}
 	var rows [2][]entry
 	var errs [2]error
 	var group sync.WaitGroup
@@ -239,12 +248,15 @@ func searchEntries(path, query string) ([]entry, error) {
 				if len(parts) == 0 || !validIdentifier(parts[0], 1, 3) {
 					continue
 				}
-				name := parts[0]
-				// Homebrew shortens exact tap-qualified matches in search output.
-				if validIdentifier(query, 3) {
-					name = query
+				row := entry{name: parts[0], kind: kind}
+				if qualified {
+					// Keep the tap in commands even when Homebrew returns a short name.
+					row.name = query
+					if (kind == formula && repository == "core") || (kind == cask && repository == "cask") {
+						row.inventoryName = parts[0]
+					}
 				}
-				rows[i] = append(rows[i], entry{name: name, kind: kind})
+				rows[i] = append(rows[i], row)
 			}
 		})
 	}

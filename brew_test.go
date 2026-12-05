@@ -99,3 +99,42 @@ func TestTypedInstallAndBrewfileArguments(t *testing.T) {
 		t.Fatalf("Brewfile path must stay in one argument: %v", m.pending.args)
 	}
 }
+
+func TestQualifiedDiscoveryKeepsTapAndMatchesInstalledCore(t *testing.T) {
+	brew := fakeBrew(t, `
+case "$*" in
+  'search --formula -- homebrew/core/python' | 'search --formula -- acme/tools/python')
+    printf '%s\n' 'python@3.14';;
+  'search --cask -- Homebrew/homebrew-cask/bruno')
+    printf '%s\n' 'bruno';;
+  *)
+    printf '%s\n' 'Error: No formulae or casks found for this query.' >&2
+    exit 1;;
+esac
+`)
+	m := newModel(brew)
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{
+		{name: "python@3.14", kind: formula, installed: true},
+		{name: "bruno", kind: cask, installed: true},
+	}})
+	m.switchPage(discoverPage)
+	for _, test := range []struct {
+		query     string
+		installed bool
+	}{
+		{query: "homebrew/core/python", installed: true},
+		{query: "Homebrew/homebrew-cask/bruno", installed: true},
+		{query: "acme/tools/python", installed: false},
+	} {
+		m.pages[discoverPage].query = test.query
+		m = updateModel(m, m.load(discoverPage)())
+		row, selected := m.selected()
+		actions := m.actions()
+		if !selected || row.name != test.query || row.installed != test.installed {
+			t.Fatalf("incorrect row for %s: %+v", test.query, row)
+		}
+		if !slices.Contains(actions[0].args, test.query) {
+			t.Fatalf("package info lost the explicit tap: %v", actions[0].args)
+		}
+	}
+}

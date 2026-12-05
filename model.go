@@ -222,8 +222,13 @@ func (m *model) syncTable(keepSelection bool) {
 	cursor := 0
 	filter := strings.ToLower(state.filter)
 	for _, row := range state.rows {
-		if match, found := installed[row.kind+"/"+row.name]; found {
+		lookupName := row.name
+		if row.inventoryName != "" {
+			lookupName = row.inventoryName
+		}
+		if match, found := installed[row.kind+"/"+lookupName]; found {
 			if m.page == discoverPage {
+				match.name = row.name
 				row = match
 			} else {
 				row.name, row.description = match.name, match.description
