@@ -95,7 +95,7 @@ func (m *model) resize(width, height int) {
 		columns = []table.Column{{Title: first, Width: listWidth}}
 	} else {
 		secondWidth := 10
-		columns = []table.Column{{Title: first, Width: listWidth - secondWidth}, {Title: second, Width: secondWidth}}
+		columns = []table.Column{{Title: first, Width: listWidth - secondWidth}, {Title: " " + second, Width: secondWidth}}
 	}
 	m.table.SetColumns(columns)
 	m.table.SetWidth(listWidth)
@@ -112,7 +112,7 @@ func (m *model) resize(width, height int) {
 func (m model) tableRow(row entry) table.Row {
 	switch m.page {
 	case servicesPage:
-		return table.Row{row.name, row.status}
+		return table.Row{row.name, " " + row.status}
 	case tapsPage, maintenancePage:
 		return table.Row{row.name}
 	default:
@@ -122,7 +122,7 @@ func (m model) tableRow(row entry) table.Row {
 		} else if m.page == discoverPage && row.installed {
 			kind += " ✓"
 		}
-		return table.Row{row.name, kind}
+		return table.Row{row.name, " " + kind}
 	}
 }
 
