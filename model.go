@@ -65,6 +65,7 @@ type model struct {
 	table          table.Model
 	input          textinput.Model
 	output         viewport.Model
+	listOffset     int
 	detailOffset   int
 	mode           mode
 	inputKind      inputKind
@@ -245,6 +246,15 @@ func (m *model) syncTable(keepSelection bool) {
 	}
 	m.table.SetRows(rows)
 	m.table.SetCursor(cursor)
+	m.keepSelectionVisible()
+}
+
+func (m *model) keepSelectionVisible() {
+	height := m.table.Height()
+	cursor := max(0, m.table.Cursor())
+	m.listOffset = min(max(0, m.listOffset), max(0, len(m.visible)-height))
+	m.listOffset = min(m.listOffset, cursor)
+	m.listOffset = max(m.listOffset, cursor-height+1)
 }
 
 func (m *model) showOutput(title, body string) {
@@ -347,6 +357,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if footerRows != len(m.footer()) || previousLayout != m.layout(len(m.footer())) {
 		m.resize(m.width, m.height)
 	}
+	m.keepSelectionVisible()
 	return m, cmd
 }
 

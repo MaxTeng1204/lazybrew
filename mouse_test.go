@@ -44,7 +44,7 @@ func TestClickRowsAfterScrollingAndResizing(t *testing.T) {
 		m = updateModel(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		for _, key := range []tea.KeyPressMsg{{Code: tea.KeyHome}, {Code: tea.KeyPgDown}, {Code: tea.KeyEnd}, {Code: tea.KeyUp}} {
 			m = updateModel(m, key)
-			before := m.table.View()
+			_, before := m.listView()
 			lines := strings.Split(ansi.Strip(before), "\n")[1:]
 			for y, line := range lines {
 				want := strings.Fields(line)[0]
@@ -53,7 +53,7 @@ func TestClickRowsAfterScrollingAndResizing(t *testing.T) {
 					t.Fatalf("at %dx%d clicking row %d selected %q, want %q", size[0], size[1], y, row.name, want)
 				}
 			}
-			if m.table.View() != before {
+			if _, after := m.listView(); after != before {
 				t.Fatal("hit testing mutated the original table")
 			}
 		}
@@ -164,7 +164,7 @@ func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 			m := newModel("/unused/brew")
 			m.resize(width, 24)
 			var rows []entry
-			for i := range 12 {
+			for i := range 50 {
 				rows = append(rows, entry{name: fmt.Sprintf("package-%02d", i), description: "first line\n" + strings.Repeat("description\n", 30)})
 			}
 			m = updateModel(m, pageLoaded{page: installedPage, rows: rows})
@@ -189,13 +189,15 @@ func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 			}
 			wheel(tea.MouseWheelDown, x, y)
 			wheel(tea.MouseWheelDown, 2, 5)
-			if m.table.Cursor() == 0 || m.detailOffset != 0 {
-				t.Fatal("wheel over the list should move the selection and reset Details")
+			if m.listOffset == 0 || m.table.Cursor() != m.listOffset || m.detailOffset != 0 {
+				t.Fatal("scrolling a row at the top edge should keep it visible and reset Details")
 			}
+			cursor := m.table.Cursor()
 			wheel(tea.MouseWheelUp, 2, 5)
-			if m.table.Cursor() != 0 {
-				t.Fatal("wheel up should move the list selection back")
+			if m.listOffset != 0 || m.table.Cursor() != cursor {
+				t.Fatal("wheel up should scroll the pane back without changing the visible selection")
 			}
+			m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyHome})
 
 			m.showOutput("Help", strings.Repeat("line\n", 40))
 			m.resize(width, 24)
@@ -226,5 +228,121 @@ func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 				t.Fatal("wheel down should return live output to the bottom")
 			}
 		})
+	}
+}
+
+func TestWheelKeepsSelectionUntilPaneEdge(t *testing.T) {
+	for _, size := range [][2]int{{44, 14}, {44, 24}, {80, 24}, {132, 35}} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			m := newModel("/unused/brew")
+			m.resize(size[0], size[1])
+			m.output.MouseWheelDelta = 1
+			var rows []entry
+			for i := range 50 {
+				rows = append(rows, entry{name: fmt.Sprintf("package-%02d", i), description: strings.Repeat("details\n", 30)})
+			}
+			m = updateModel(m, pageLoaded{page: installedPage, rows: rows})
+			height := m.table.Height()
+			middle := height / 2
+			for range middle {
+				m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyDown})
+			}
+			wheel := func(button tea.MouseButton) {
+				m = updateModel(m, tea.MouseWheelMsg{X: 2, Y: 5, Button: button})
+			}
+			m.detailOffset = 4
+			for offset := 1; offset <= middle; offset++ {
+				wheel(tea.MouseWheelDown)
+				if m.listOffset != offset || m.table.Cursor() != middle || m.detailOffset != 4 {
+					t.Fatalf("offset %d: pane should scroll while selection and Details stay put: offset=%d cursor=%d details=%d", offset, m.listOffset, m.table.Cursor(), m.detailOffset)
+				}
+				_, body := m.listView()
+				first := strings.Fields(strings.Split(ansi.Strip(body), "\n")[1])[0]
+				if first != rows[offset].name {
+					t.Fatalf("pane begins with %q, want %q", first, rows[offset].name)
+				}
+			}
+			wheel(tea.MouseWheelDown)
+			if m.listOffset != middle+1 || m.table.Cursor() != middle+1 || m.detailOffset != 0 {
+				t.Fatal("continued scrolling at the top edge should advance the selection")
+			}
+			m = click(m, 2, 5+height-1)
+			if m.table.Cursor() != m.listOffset+height-1 {
+				t.Fatal("clicks must select the displayed row after wheel scrolling")
+			}
+			wheel(tea.MouseWheelUp)
+			if m.table.Cursor() != m.listOffset+height-1 {
+				t.Fatal("scrolling up at the bottom edge should move the selection back")
+			}
+
+			m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEnd})
+			if m.listOffset != len(rows)-height {
+				t.Fatal("keyboard navigation should reveal the selected row")
+			}
+			m = click(m, 2, 5+middle)
+			cursor := m.table.Cursor()
+			for range height - middle - 1 {
+				wheel(tea.MouseWheelUp)
+				if m.table.Cursor() != cursor {
+					t.Fatal("scrolling up should preserve the selection until the bottom edge")
+				}
+			}
+			wheel(tea.MouseWheelUp)
+			if m.table.Cursor() != cursor-1 {
+				t.Fatal("continued scrolling past the bottom edge should move the selection")
+			}
+			for range len(rows) {
+				wheel(tea.MouseWheelDown)
+			}
+			cursor = m.table.Cursor()
+			wheel(tea.MouseWheelDown)
+			if m.listOffset != len(rows)-height || m.table.Cursor() != cursor {
+				t.Fatal("scrolling at the end of the list should stop without moving the selection")
+			}
+			for range len(rows) {
+				wheel(tea.MouseWheelUp)
+			}
+			cursor = m.table.Cursor()
+			wheel(tea.MouseWheelUp)
+			if m.listOffset != 0 || m.table.Cursor() != cursor {
+				t.Fatal("scrolling at the start of the list should stop without moving the selection")
+			}
+		})
+	}
+}
+
+func TestListScrollClampsAfterFilteringAndResizing(t *testing.T) {
+	m := newModel("/unused/brew")
+	var rows []entry
+	for i := range 50 {
+		rows = append(rows, entry{name: fmt.Sprintf("package-%02d", i)})
+	}
+	m = updateModel(m, pageLoaded{page: installedPage, rows: rows})
+	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEnd})
+	m = updateModel(m, tea.WindowSizeMsg{Width: 44, Height: 14})
+	if m.table.Cursor() < m.listOffset || m.table.Cursor() >= m.listOffset+m.table.Height() {
+		t.Fatal("resizing must keep the selection visible")
+	}
+	m = updateModel(m, tea.KeyPressMsg{Code: '/', Text: "/"})
+	m = updateModel(m, tea.PasteMsg{Content: "package-49"})
+	if m.listOffset != 0 || len(m.visible) != 1 {
+		t.Fatal("filtering should clamp the scroll position to the remaining rows")
+	}
+	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = updateModel(m, tea.MouseWheelMsg{X: 2, Y: 5, Button: tea.MouseWheelDown})
+	if m.listOffset != 0 || m.table.Cursor() != 0 {
+		t.Fatal("a list that fits in the pane should not scroll or change selection")
+	}
+	m.openInput(filterInput)
+	m.input.SetValue("missing-package")
+	m.applyFilter()
+	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = updateModel(m, tea.MouseWheelMsg{X: 2, Y: 5, Button: tea.MouseWheelDown})
+	if m.listOffset != 0 || len(m.visible) != 0 {
+		t.Fatal("an empty list should keep its scroll position at zero")
+	}
+	m = updateModel(m, tea.KeyPressMsg{Code: '6', Text: "6"})
+	if m.listOffset != 0 || m.table.Cursor() != 0 {
+		t.Fatal("switching tabs should reset the list scroll position")
 	}
 }

@@ -27,7 +27,7 @@ Use **Tab/Shift+Tab** or **←/→** to switch tabs and **↑/↓** to move thro
 
 Left-click a tab to switch pages, a list row to select it, or the Details pane to focus it for keyboard scrolling. Clicking the list returns to browsing and cancels any open input or confirmation. Clicks are ignored while a command runs.
 
-Scroll over the list to move the selection while browsing. Scroll over Details or the command pane to read more, including while a command is running.
+Scroll over the list to move the pane while browsing. The selected row stays selected until it reaches the pane's edge; continued scrolling then moves the selection to keep it visible. Scroll over Details or the command pane to read more, including while a command is running.
 
 Press **Enter** to inspect a selection or open a Maintenance command. Use **/** to filter the current list on any tab, **Ctrl+F** to search the catalog, and **Ctrl+R** to reload. The footer separates common actions from navigation. Press **?** for all shortcuts available for the current selection and **q** to quit.
 
