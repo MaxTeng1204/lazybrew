@@ -171,7 +171,7 @@ func TestContextualShortcutsRunDirectly(t *testing.T) {
 			t.Errorf("%s footer has the wrong shortcuts: %s", pageNames[test.page], footer)
 		}
 		m = updateModel(m, tea.KeyPressMsg{Code: '?', Text: "?"})
-		if m.mode != outputMode || !strings.Contains(m.output.GetContent(), "  "+label+" ") {
+		if m.mode != helpMode || !strings.Contains(m.output.GetContent(), "  "+label+" ") {
 			t.Errorf("%s help omitted %s", pageNames[test.page], label)
 		}
 		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
