@@ -1,4 +1,4 @@
-package main
+package gui
 
 import (
 	"fmt"
@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/MaxTeng1204/brewdeck/pkg/commands"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -36,6 +37,7 @@ const helpText = `Navigate
   Enter                Inspect a row or open a Maintenance command
   Left click           Switch tabs, select rows, or focus a pane
   Mouse wheel          Scroll the list, details, or command output under the pointer
+  o                    Focus the command log
   /                    Filter the current list on any tab
   Ctrl+F               Search the Homebrew catalog from any tab
   Ctrl+R               Reload the current listing
@@ -48,7 +50,7 @@ The footer shows common actions; this help includes every action for the selecti
 Use y to confirm a command or Esc to cancel.
 Commands run below Details. Type responses and press Enter to send them.
 While running, Ctrl+C interrupts and PgUp/PgDn or Home/End scroll the output.
-Esc closes the pane after completion.`
+Esc returns to browsing after completion.`
 
 func (m model) keyboardHelp() string {
 	lines := []string{pageNames[m.page] + " actions", ""}
@@ -79,43 +81,28 @@ type layout struct {
 func (m model) layout(footerRows int) layout {
 	height := max(minTerminalHeight, m.height) - 3 - footerRows
 	width := max(minTerminalWidth, m.width)
-	command := m.commandPane && (m.mode == outputMode || m.mode == confirmMode)
-	l := layout{left: width, right: width, listHeight: height}
-	if width >= 76 {
+	showList := m.mode == browseMode || m.mode == helpMode || m.mode == confirmMode || m.commandFocused()
+	l := layout{left: width, right: width, detailHeight: height}
+	// Three stacked panes need space for borders, titles, and content.
+	if width >= 76 || (showList && height < 13) {
 		l.wide = true
-		l.left = width * 45 / 100
+		l.left = max(22, width*45/100)
 		l.right = width - l.left
-		l.detailHeight = height
-	} else if command {
+		l.listHeight = height
+	} else if showList {
 		l.listHeight = max(5, (height+1)/3)
-		l.detailHeight = height - l.listHeight
-	} else if height >= 9 {
-		l.listHeight = (height + 1) / 2
-		l.detailHeight = height - l.listHeight
+		l.detailHeight -= l.listHeight
 	}
-	if command {
-		l.commandHeight = l.detailHeight / 2
-		if l.detailHeight < 8 {
-			// Each pane needs four rows to display a title and one line of content.
-			l.commandHeight = l.detailHeight
-		}
-		l.detailHeight -= l.commandHeight
-	}
+	l.commandHeight = l.detailHeight / 2
+	l.detailHeight -= l.commandHeight
 	return l
 }
 
-func (l layout) showsList(mode mode) bool {
-	return l.wide || mode == browseMode || l.commandHeight > 0
-}
-
-func (l layout) detailBounds(mode mode) (top, height int) {
+func (l layout) detailTop() int {
 	if l.wide {
-		return 2, l.detailHeight
+		return 2
 	}
-	if !l.showsList(mode) {
-		return 2, l.listHeight + l.detailHeight
-	}
-	return 2 + l.listHeight, l.detailHeight
+	return 2 + l.listHeight
 }
 
 func (m *model) resize(width, height int) {
@@ -133,7 +120,7 @@ func (m *model) resize(width, height int) {
 		first, second = "Command", ""
 	}
 	var columns []table.Column
-	if second == "" {
+	if second == "" || listWidth < 24 {
 		columns = []table.Column{{Title: first, Width: listWidth}}
 	} else {
 		secondWidth := 10
@@ -145,9 +132,9 @@ func (m *model) resize(width, height int) {
 	m.table.SetCursor(m.table.Cursor())
 	m.keepSelectionVisible()
 	m.input.SetWidth(layout.right - 7)
-	_, outputHeight := layout.detailBounds(outputMode)
+	outputHeight := layout.detailHeight
 	m.output.SetWidth(layout.right - 4)
-	if layout.commandHeight > 0 {
+	if m.mode == confirmMode {
 		outputHeight = layout.commandHeight
 	}
 	m.output.SetHeight(outputHeight - 3)
@@ -156,27 +143,29 @@ func (m *model) resize(width, height int) {
 		m.output.SetWidth(width - 4)
 		m.output.SetHeight(height - 5)
 	}
+	m.logView.SetWidth(layout.right - 4)
+	m.logView.SetHeight(layout.commandHeight - 3)
 	if m.command != nil {
-		if err := m.command.resize(m.output.Width(), m.output.Height()); err != nil {
-			m.notice = plainOutput(fmt.Sprintf("Could not resize command terminal: %v", err))
+		if err := m.command.resize(m.logView.Width(), m.logView.Height()); err != nil {
+			m.notice = commands.PlainOutput(fmt.Sprintf("Could not resize command terminal: %v", err))
 		}
 	}
 }
 
-func (m model) tableRow(row entry) table.Row {
+func (m model) tableRow(row commands.Entry) table.Row {
 	switch m.page {
 	case servicesPage:
-		return table.Row{row.name, " " + row.status}
+		return table.Row{row.Name, " " + row.Status}
 	case tapsPage, maintenancePage:
-		return table.Row{row.name}
+		return table.Row{row.Name}
 	default:
-		kind := row.kind
-		if row.pinned {
+		kind := row.Kind
+		if row.Pinned {
 			kind += " •"
-		} else if m.page == discoverPage && row.installed {
+		} else if m.page == discoverPage && row.Installed {
 			kind += " ✓"
 		}
-		return table.Row{row.name, " " + kind}
+		return table.Row{row.Name, " " + kind}
 	}
 }
 
@@ -229,36 +218,31 @@ func (m model) render() string {
 	layout := m.layout(len(footer))
 	top := heading.Foreground(gold).Render(" BREWDECK ") + " Homebrew package manager"
 
-	var body string
-	if layout.showsList(m.mode) {
-		listTitle, list := m.listView()
-		body = panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
-	}
-	_, detailHeight := layout.detailBounds(m.mode)
-	var right string
-	if detailHeight > 0 {
-		detailTitle, detail := m.detailView(layout, detailHeight)
-		right = panel(detailTitle, detail, layout.right, detailHeight, m.mode != browseMode && layout.commandHeight == 0)
-	}
-	if layout.commandHeight > 0 {
-		title := "Command · " + m.outputTitle
-		if m.running {
-			title += " · Running"
-		}
-		command := panel(title, m.output.View(), layout.right, layout.commandHeight, true)
-		if right != "" {
-			right += "\n"
-		}
-		right += command
-	}
+	detailTitle, detail := m.detailView(layout, layout.detailHeight)
+	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused()
+	right := panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused)
+	title, log := "Command log", "No commands run yet."
 	switch {
-	case right == "":
-	case layout.wide:
-		body = lipgloss.JoinHorizontal(lipgloss.Top, body, right)
-	case body == "":
-		body = right
-	default:
-		body += "\n" + right
+	case m.mode == confirmMode:
+		title += " · " + m.outputTitle
+		log = m.output.View()
+	case m.logTitle != "":
+		title += " · " + m.logTitle
+		log = m.logView.View()
+	}
+	if m.running {
+		title += " · Running"
+	}
+	log = panel(title, log, layout.right, layout.commandHeight, m.mode == confirmMode || m.commandFocused())
+	body := right + "\n" + log
+	if layout.listHeight > 0 {
+		listTitle, list := m.listView()
+		left := panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
+		if layout.wide {
+			body = lipgloss.JoinHorizontal(lipgloss.Top, left, body)
+		} else {
+			body = left + "\n" + body
+		}
 	}
 
 	notice := m.notice
@@ -344,8 +328,9 @@ func panel(title, body string, width, height int, active bool) string {
 		lines[i] = ansi.Truncate(line, width-4, "…")
 	}
 	lines = lines[:min(len(lines), height-3)]
+	content := strings.Join(append([]string{heading}, lines...), "\n")
 	return lipgloss.NewStyle().Width(width).Height(height).Padding(0, 1).
-		Border(lipgloss.RoundedBorder()).BorderForeground(color).Render(heading + "\n" + strings.Join(lines, "\n"))
+		Border(lipgloss.RoundedBorder()).BorderForeground(color).Render(content)
 }
 
 func (m model) listView() (string, string) {
@@ -381,7 +366,7 @@ func (m model) listView() (string, string) {
 func (m model) detailView(l layout, height int) (string, string) {
 	width := l.right - 4
 	switch {
-	case l.commandHeight > 0 || m.mode == browseMode:
+	case m.mode == browseMode || m.mode == confirmMode || m.commandFocused():
 		title, body := m.summary(width)
 		lines := strings.Split(body, "\n")
 		offset := detailScrollOffset(m.detailOffset, len(lines), height)
@@ -407,30 +392,30 @@ func (m model) summary(width int) (string, string) {
 	if !ok {
 		return "Details", ""
 	}
-	lines := []string{heading.Render(row.name)}
-	if row.kind != "" {
-		status := row.kind
-		if row.pinned {
+	lines := []string{heading.Render(row.Name)}
+	if row.Kind != "" {
+		status := row.Kind
+		if row.Pinned {
 			status += " · pinned"
-		} else if row.installed {
+		} else if row.Installed {
 			status += " · installed"
 		}
-		if row.status != "" {
-			status += " · " + row.status
+		if row.Status != "" {
+			status += " · " + row.Status
 		}
 		lines = append(lines, status)
 	}
-	if row.version != "" {
-		lines = append(lines, "Installed  "+row.version)
+	if row.Version != "" {
+		lines = append(lines, "Installed  "+row.Version)
 	}
-	if row.latest != "" {
-		lines = append(lines, "Available  "+row.latest)
+	if row.Latest != "" {
+		lines = append(lines, "Available  "+row.Latest)
 	}
-	if row.description != "" {
-		lines = append(lines, row.description)
+	if row.Description != "" {
+		lines = append(lines, row.Description)
 	}
-	if details := row.details; details != nil {
-		if details.unavailable {
+	if details := row.Details; details != nil {
+		if details.Unavailable {
 			lines = append(lines, "Package metadata unavailable · Enter for brew info")
 		}
 		for _, field := range []struct{ label, value string }{
@@ -440,17 +425,17 @@ func (m model) summary(width int) (string, string) {
 			{"Dependencies", strings.Join(slices.Concat(details.Dependencies, details.DependsOn.Formula, details.DependsOn.Cask), ", ")},
 			{"Build dependencies", strings.Join(details.BuildDependencies, ", ")},
 		} {
-			if value := strings.TrimSpace(plainOutput(field.value)); value != "" {
+			if value := strings.TrimSpace(commands.PlainOutput(field.value)); value != "" {
 				lines = append(lines, field.label+"  "+value)
 			}
 		}
-		if caveats := strings.TrimSpace(plainOutput(details.Caveats)); caveats != "" {
+		if caveats := strings.TrimSpace(commands.PlainOutput(details.Caveats)); caveats != "" {
 			lines = append(lines, "", "Notes", caveats)
 		}
-	} else if m.page == discoverPage && !row.installed {
+	} else if m.page == discoverPage && !row.Installed {
 		lines = append(lines, "Loading package metadata…")
 	}
-	if m.page == outdatedPage && row.kind == cask && !m.installedInventoryReady() {
+	if m.page == outdatedPage && row.Kind == commands.Cask && !m.installedInventoryReady() {
 		lines = append(lines, "", "Reload the installed inventory to manage this cask.")
 	}
 	return "Details", lipgloss.Wrap(strings.Join(lines, "\n"), width, "")

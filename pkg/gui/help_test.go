@@ -1,4 +1,4 @@
-package main
+package gui
 
 import (
 	"strings"
@@ -6,13 +6,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/MaxTeng1204/brewdeck/pkg/commands"
 	"github.com/charmbracelet/x/ansi"
 )
 
 func TestHelpPopupCenteredAndKeepsBackground(t *testing.T) {
 	for _, size := range [][2]int{{44, 14}, {70, 18}, {80, 24}, {132, 35}, {200, 60}} {
-		m := newModel("/unused/brew")
-		m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
+		m := NewModel("/unused/brew")
+		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 		m.resize(size[0], size[1])
 		background := strings.Split(ansi.Strip(m.render()), "\n")
 		m = updateModel(m, tea.KeyPressMsg{Code: '?', Text: "?"})
@@ -45,10 +46,10 @@ func TestHelpPopupCenteredAndKeepsBackground(t *testing.T) {
 
 func TestHelpPopupBlocksActionsAndRestoresSelection(t *testing.T) {
 	for _, closeKey := range []tea.KeyPressMsg{{Code: tea.KeyEscape}, {Code: 'q', Text: "q"}, {Code: '?', Text: "?"}} {
-		m := newModel("/unused/brew")
-		m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{
-			{name: "git", kind: formula, installed: true},
-			{name: "git-lfs", kind: formula, installed: true},
+		m := NewModel("/unused/brew")
+		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
+			{Name: "git", Kind: commands.Formula, Installed: true},
+			{Name: "git-lfs", Kind: commands.Formula, Installed: true},
 		}})
 		m.pages[installedPage].filter = "git"
 		m.syncTable(false)
@@ -79,7 +80,7 @@ func TestHelpPopupBlocksActionsAndRestoresSelection(t *testing.T) {
 }
 
 func TestHelpPopupScrollAndResize(t *testing.T) {
-	m := newModel("/unused/brew")
+	m := NewModel("/unused/brew")
 	m.resize(44, 14)
 	m = updateModel(m, tea.KeyPressMsg{Code: '?', Text: "?"})
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyPgDown})
@@ -87,7 +88,7 @@ func TestHelpPopupScrollAndResize(t *testing.T) {
 		t.Fatal("Page Down should scroll help")
 	}
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEnd})
-	if !m.output.AtBottom() || !strings.Contains(m.render(), "Esc closes") {
+	if !m.output.AtBottom() || !strings.Contains(m.render(), "Esc returns") {
 		t.Fatal("End should reveal the last help lines")
 	}
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyHome})

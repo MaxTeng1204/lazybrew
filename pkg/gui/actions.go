@@ -1,10 +1,11 @@
-package main
+package gui
 
 import (
 	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/MaxTeng1204/brewdeck/pkg/commands"
 )
 
 type inputKind int
@@ -78,7 +79,7 @@ func (m model) actions() []action {
 	switch m.page {
 	case maintenancePage:
 		if selected {
-			index := slices.IndexFunc(maintenanceActions, func(a action) bool { return a.label == row.name })
+			index := slices.IndexFunc(maintenanceActions, func(a action) bool { return a.label == row.Name })
 			chosen := maintenanceActions[index]
 			chosen.shortcut = shortcut{"enter", "open"}
 			return append([]action{chosen}, maintenanceActions[:3]...)
@@ -88,24 +89,24 @@ func (m model) actions() []action {
 		actions := []action{prompt(change("n", "add tap", "Add tap", "tap"), tapInput)}
 		if selected {
 			actions = append([]action{
-				inspect("enter", "info", "Tap information", "tap-info", row.name),
-				change("delete", "remove", "Remove tap", "untap", row.name),
+				inspect("enter", "info", "Tap information", "tap-info", row.Name),
+				change("delete", "remove", "Remove tap", "untap", row.Name),
 			}, actions...)
 		}
 		return actions
 	case servicesPage:
 		if selected {
 			return []action{
-				inspect("enter", "info", "Service information", "services", "info", row.name),
-				change("s", "start", "Start service at login", "services", "start", row.name),
-				change("x", "stop", "Stop service", "services", "stop", row.name),
-				change("r", "restart", "Restart service", "services", "restart", row.name),
-				change("t", "run", "Run until logout", "services", "run", row.name),
+				inspect("enter", "info", "Service information", "services", "info", row.Name),
+				change("s", "start", "Start service at login", "services", "start", row.Name),
+				change("x", "stop", "Stop service", "services", "stop", row.Name),
+				change("r", "restart", "Restart service", "services", "restart", row.Name),
+				change("t", "run", "Run until logout", "services", "run", row.Name),
 			}
 		}
 	default:
 		var actions []action
-		if selected && (m.page != outdatedPage || row.kind != cask || m.installedInventoryReady()) {
+		if selected && (m.page != outdatedPage || row.Kind != commands.Cask || m.installedInventoryReady()) {
 			actions = packageActions(row)
 		}
 		switch m.page {
@@ -122,34 +123,34 @@ func (m model) actions() []action {
 	return nil
 }
 
-func packageActions(row entry) []action {
-	flag := "--" + strings.ToLower(row.kind)
+func packageActions(row commands.Entry) []action {
+	flag := "--" + strings.ToLower(row.Kind)
 	actions := []action{
-		inspect("enter", "info", "Package information", "info", flag, row.name),
-		inspect("d", "deps", "Dependency tree", "deps", "--tree", flag, row.name),
+		inspect("enter", "info", "Package information", "info", flag, row.Name),
+		inspect("d", "deps", "Dependency tree", "deps", "--tree", flag, row.Name),
 	}
-	if row.kind == formula {
-		actions = append(actions, inspect("D", "dependents", "Installed dependents", "uses", "--installed", "--formula", row.name))
+	if row.Kind == commands.Formula {
+		actions = append(actions, inspect("D", "dependents", "Installed dependents", "uses", "--installed", "--formula", row.Name))
 	}
-	if !row.installed {
-		return append(actions, change("i", "install", "Install package", "install", flag, row.name))
+	if !row.Installed {
+		return append(actions, change("i", "install", "Install package", "install", flag, row.Name))
 	}
-	if row.pinned {
-		actions = append(actions, change("p", "unpin", "Unpin package", "unpin", flag, row.name))
+	if row.Pinned {
+		actions = append(actions, change("p", "unpin", "Unpin package", "unpin", flag, row.Name))
 	} else {
 		actions = append(actions,
-			change("u", "upgrade", "Upgrade package", "upgrade", flag, row.name),
-			change("p", "pin", "Pin package", "pin", flag, row.name),
+			change("u", "upgrade", "Upgrade package", "upgrade", flag, row.Name),
+			change("p", "pin", "Pin package", "pin", flag, row.Name),
 		)
 	}
 	actions = append(actions,
-		change("R", "reinstall", "Reinstall package", "reinstall", flag, row.name),
-		change("delete", "uninstall", "Uninstall package", "uninstall", flag, row.name),
+		change("R", "reinstall", "Reinstall package", "reinstall", flag, row.Name),
+		change("delete", "uninstall", "Uninstall package", "uninstall", flag, row.Name),
 	)
-	if row.kind == formula {
+	if row.Kind == commands.Formula {
 		actions = append(actions,
-			change("L", "link", "Link formula", "link", flag, row.name),
-			change("X", "unlink", "Unlink formula", "unlink", flag, row.name),
+			change("L", "link", "Link formula", "link", flag, row.Name),
+			change("X", "unlink", "Unlink formula", "unlink", flag, row.Name),
 		)
 	}
 	return actions
@@ -161,12 +162,11 @@ func (m *model) choose(a action) tea.Cmd {
 	case a.input != noInput:
 		return m.openInput(a.input)
 	case a.confirm:
-		body := showCommand(a.args)
+		body := commands.ShowCommand(a.args)
 		if len(a.args) > 1 && a.args[0] == "bundle" && a.args[1] != "dump" {
 			body += "\n\nOnly use a trusted Brewfile. Homebrew executes it as Ruby."
 		}
 		m.showOutput(a.label, body)
-		m.commandPane = true
 		m.mode = confirmMode
 	default:
 		return m.runCommand(a)
@@ -214,17 +214,17 @@ func (m *model) submitInput() tea.Cmd {
 		m.syncTable(false)
 		return m.load(discoverPage)
 	case packageInput:
-		if !validIdentifier(value, 1, 3) {
+		if !commands.ValidIdentifier(value, 1, 3) {
 			m.inputError = "Enter a package name or owner/tap/name."
 			return nil
 		}
 	case tapInput:
-		if !validIdentifier(value, 2) {
+		if !commands.ValidIdentifier(value, 2) {
 			m.inputError = "Enter a tap as owner/tap."
 			return nil
 		}
 	case fileInput:
-		if plainOutput(value) != value || strings.Contains(value, "\n") {
+		if commands.PlainOutput(value) != value || strings.Contains(value, "\n") {
 			m.inputError = "Enter a file path without control characters."
 			return nil
 		}

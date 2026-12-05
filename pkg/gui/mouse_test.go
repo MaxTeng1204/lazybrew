@@ -1,4 +1,4 @@
-package main
+package gui
 
 import (
 	"fmt"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/MaxTeng1204/brewdeck/pkg/commands"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -15,7 +16,7 @@ func click(m model, x, y int) model {
 
 func TestClickTabs(t *testing.T) {
 	for _, width := range []int{44, 80, 132} {
-		m := newModel("/unused/brew")
+		m := NewModel("/unused/brew")
 		m.resize(width, 24)
 		if m.View().MouseMode != tea.MouseModeCellMotion {
 			t.Fatal("the view must request mouse events")
@@ -34,10 +35,10 @@ func TestClickTabs(t *testing.T) {
 }
 
 func TestClickRowsAfterScrollingAndResizing(t *testing.T) {
-	m := newModel("/unused/brew")
-	var rows []entry
+	m := NewModel("/unused/brew")
+	var rows []commands.Entry
 	for i := range 50 {
-		rows = append(rows, entry{name: fmt.Sprintf("package-%02d", i), kind: formula})
+		rows = append(rows, commands.Entry{Name: fmt.Sprintf("package-%02d", i), Kind: commands.Formula})
 	}
 	m = updateModel(m, pageLoaded{page: installedPage, rows: rows})
 	for _, size := range [][2]int{{80, 24}, {44, 14}, {70, 24}, {132, 35}} {
@@ -46,11 +47,11 @@ func TestClickRowsAfterScrollingAndResizing(t *testing.T) {
 			m = updateModel(m, key)
 			_, before := m.listView()
 			lines := strings.Split(ansi.Strip(before), "\n")[1:]
-			for y, line := range lines {
-				want := strings.Fields(line)[0]
+			for y := range lines {
+				want := rows[m.listOffset+y].Name
 				next := click(m, 2, 5+y)
-				if row, ok := next.selected(); !ok || row.name != want {
-					t.Fatalf("at %dx%d clicking row %d selected %q, want %q", size[0], size[1], y, row.name, want)
+				if row, ok := next.selected(); !ok || row.Name != want {
+					t.Fatalf("at %dx%d clicking row %d selected %q, want %q", size[0], size[1], y, row.Name, want)
 				}
 			}
 			if _, after := m.listView(); after != before {
@@ -61,9 +62,9 @@ func TestClickRowsAfterScrollingAndResizing(t *testing.T) {
 }
 
 func TestClickPaneNavigationAndCancellation(t *testing.T) {
-	m := newModel("/unused/brew")
-	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{
-		{name: "first", kind: formula}, {name: "second", kind: formula},
+	m := NewModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
+		{Name: "first", Kind: commands.Formula}, {Name: "second", Kind: commands.Formula},
 	}})
 	m = click(m, 2, 6)
 	m = click(m, m.layout(len(m.footer())).left+2, 4)
@@ -71,14 +72,14 @@ func TestClickPaneNavigationAndCancellation(t *testing.T) {
 		t.Fatal("clicking Details should focus the selected package details")
 	}
 	m = click(m, 2, 5)
-	if row, _ := m.selected(); m.mode != browseMode || row.name != "first" {
+	if row, _ := m.selected(); m.mode != browseMode || row.Name != "first" {
 		t.Fatal("clicking the list should return to browsing and select the clicked row")
 	}
 	m.openInput(filterInput)
 	m.input.SetValue("second")
 	m.applyFilter()
 	m = click(m, 2, 5)
-	if row, _ := m.selected(); m.mode != browseMode || m.input.Focused() || m.pages[m.page].filter != "" || row.name != "second" {
+	if row, _ := m.selected(); m.mode != browseMode || m.input.Focused() || m.pages[m.page].filter != "" || row.Name != "second" {
 		t.Fatal("clicking the filtered list should cancel input and retain the clicked package")
 	}
 	m.choose(change("delete", "uninstall", "Uninstall", "uninstall", "second"))
@@ -89,8 +90,8 @@ func TestClickPaneNavigationAndCancellation(t *testing.T) {
 }
 
 func TestClickIgnoresInactiveAreasAndRunningCommands(t *testing.T) {
-	m := newModel("/unused/brew")
-	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "first"}, {name: "second"}}})
+	m := NewModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "first"}, {Name: "second"}}})
 	for _, msg := range []tea.Msg{
 		tea.MouseClickMsg{X: 2, Y: 6, Button: tea.MouseRight},
 		tea.MouseReleaseMsg{X: 2, Y: 6, Button: tea.MouseLeft},
@@ -122,9 +123,9 @@ func TestClickIgnoresInactiveAreasAndRunningCommands(t *testing.T) {
 
 func TestClickCompactAndCommandPanes(t *testing.T) {
 	for _, width := range []int{44, 80} {
-		m := newModel("/unused/brew")
+		m := NewModel("/unused/brew")
 		m.resize(width, 24)
-		m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "first"}, {name: "second"}}})
+		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "first"}, {Name: "second"}}})
 		layout := m.layout(len(m.footer()))
 		x, y := layout.left+2, 4
 		if !layout.wide {
@@ -140,17 +141,18 @@ func TestClickCompactAndCommandPanes(t *testing.T) {
 				t.Fatal("clicking output must not target the hidden list")
 			}
 		}
-		m.commandPane = true
-		m.resize(width, 24)
+		m.runCommand(inspect("", "", "Package info", "info", "first"))
+		m = updateModel(m, commandFinished{args: []string{"info", "first"}})
+		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 		layout = m.layout(len(m.footer()))
-		top, height := layout.detailBounds(m.mode)
+		top, height := layout.detailTop(), layout.detailHeight
 		commandX := 2
 		if layout.wide {
 			commandX += layout.left
 		}
 		m = click(m, commandX, top+height+1)
-		if m.mode != outputMode {
-			t.Fatal("clicking the command pane must keep output focused")
+		if !m.commandFocused() {
+			t.Fatal("clicking the command pane must focus the completed log")
 		}
 		m = click(m, 2, 5)
 		if m.mode != browseMode {
@@ -162,11 +164,11 @@ func TestClickCompactAndCommandPanes(t *testing.T) {
 func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 	for _, width := range []int{44, 80} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			m := newModel("/unused/brew")
+			m := NewModel("/unused/brew")
 			m.resize(width, 24)
-			var rows []entry
+			var rows []commands.Entry
 			for i := range 50 {
-				rows = append(rows, entry{name: fmt.Sprintf("package-%02d", i), description: "first line\n" + strings.Repeat("description\n", 30)})
+				rows = append(rows, commands.Entry{Name: fmt.Sprintf("package-%02d", i), Description: "first line\n" + strings.Repeat("description\n", 30)})
 			}
 			m = updateModel(m, pageLoaded{page: installedPage, rows: rows})
 			wheel := func(button tea.MouseButton, x, y int) {
@@ -189,6 +191,7 @@ func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 				t.Fatal("wheel up should return Details to the top")
 			}
 			wheel(tea.MouseWheelDown, x, y)
+			m.output.MouseWheelDelta = 1
 			wheel(tea.MouseWheelDown, 2, 5)
 			if m.listOffset == 0 || m.table.Cursor() != m.listOffset || m.detailOffset != 0 {
 				t.Fatal("scrolling a row at the top edge should keep it visible and reset Details")
@@ -207,11 +210,12 @@ func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 				t.Fatal("wheel over expanded output should scroll it, including over a hidden list")
 			}
 
-			m.commandPane, m.running = true, true
+			m.runCommand(inspect("", "", "Package info", "info", "first"))
 			m.resize(width, 24)
-			m.output.GotoBottom()
+			m.logView.SetContent(strings.Repeat("line\n", 40))
+			m.logView.GotoBottom()
 			l = m.layout(len(m.footer()))
-			top, height := l.detailBounds(m.mode)
+			top, height := l.detailTop(), l.detailHeight
 			commandTop := top + height
 			commandX := 2
 			if l.wide {
@@ -220,15 +224,15 @@ func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 			}
 			wheel(tea.MouseWheelUp, 2, 5)
 			wheel(tea.MouseWheelUp, commandX, commandTop+l.commandHeight)
-			if !m.output.AtBottom() || m.table.Cursor() != 0 {
+			if !m.logView.AtBottom() || m.table.Cursor() != 0 {
 				t.Fatal("wheel over the list or status line should leave the running command alone")
 			}
 			wheel(tea.MouseWheelUp, commandX, commandTop+2)
-			if !m.running || m.output.AtBottom() {
+			if !m.running || m.logView.AtBottom() {
 				t.Fatal("wheel over a live command should scroll its output")
 			}
 			wheel(tea.MouseWheelDown, commandX, commandTop+2)
-			if !m.output.AtBottom() {
+			if !m.logView.AtBottom() {
 				t.Fatal("wheel down should return live output to the bottom")
 			}
 		})
@@ -238,12 +242,12 @@ func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 func TestWheelKeepsSelectionUntilPaneEdge(t *testing.T) {
 	for _, size := range [][2]int{{44, 14}, {44, 24}, {80, 24}, {132, 35}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			m := newModel("/unused/brew")
+			m := NewModel("/unused/brew")
 			m.resize(size[0], size[1])
 			m.output.MouseWheelDelta = 1
-			var rows []entry
+			var rows []commands.Entry
 			for i := range 50 {
-				rows = append(rows, entry{name: fmt.Sprintf("package-%02d", i), description: strings.Repeat("details\n", 30)})
+				rows = append(rows, commands.Entry{Name: fmt.Sprintf("package-%02d", i), Description: strings.Repeat("details\n", 30)})
 			}
 			m = updateModel(m, pageLoaded{page: installedPage, rows: rows})
 			height := m.table.Height()
@@ -262,8 +266,8 @@ func TestWheelKeepsSelectionUntilPaneEdge(t *testing.T) {
 				}
 				_, body := m.listView()
 				first := strings.Fields(strings.Split(ansi.Strip(body), "\n")[1])[0]
-				if first != rows[offset].name {
-					t.Fatalf("pane begins with %q, want %q", first, rows[offset].name)
+				if first != rows[offset].Name {
+					t.Fatalf("pane begins with %q, want %q", first, rows[offset].Name)
 				}
 			}
 			wheel(tea.MouseWheelDown)
@@ -316,10 +320,10 @@ func TestWheelKeepsSelectionUntilPaneEdge(t *testing.T) {
 }
 
 func TestListScrollClampsAfterFilteringAndResizing(t *testing.T) {
-	m := newModel("/unused/brew")
-	var rows []entry
+	m := NewModel("/unused/brew")
+	var rows []commands.Entry
 	for i := range 50 {
-		rows = append(rows, entry{name: fmt.Sprintf("package-%02d", i)})
+		rows = append(rows, commands.Entry{Name: fmt.Sprintf("package-%02d", i)})
 	}
 	m = updateModel(m, pageLoaded{page: installedPage, rows: rows})
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEnd})

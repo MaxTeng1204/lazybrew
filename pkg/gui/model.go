@@ -1,4 +1,4 @@
-package main
+package gui
 
 import (
 	"fmt"
@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"github.com/MaxTeng1204/brewdeck/pkg/commands"
 )
 
 type page int
@@ -29,7 +30,7 @@ var pageNames = [...]string{"Installed", "Outdated", "Discover", "Services", "Ta
 var shortPageNames = [...]string{"Pkg", "Old", "Find", "Svc", "Tap", "Tool"}
 
 type pageState struct {
-	rows            []entry
+	rows            []commands.Entry
 	filter, query   string
 	request         uint64
 	loaded, loading bool
@@ -49,16 +50,16 @@ const (
 type pageLoaded struct {
 	page    page
 	request uint64
-	rows    []entry
+	rows    []commands.Entry
 	err     error
 }
 
 type packageDetailsTick struct{}
 
 type packageDetailsLoaded struct {
-	row     entry
+	row     commands.Entry
 	request uint64
-	details *packageDetails
+	details *commands.PackageDetails
 	latest  string
 }
 
@@ -72,10 +73,11 @@ type model struct {
 	width, height  int
 	page           page
 	pages          [pageCount]pageState
-	visible        []entry
+	visible        []commands.Entry
 	table          table.Model
 	input          textinput.Model
 	output         viewport.Model
+	logView        viewport.Model
 	listOffset     int
 	detailOffset   int
 	detailsPending bool
@@ -86,6 +88,7 @@ type model struct {
 	pending        action
 	gPending       bool
 	outputTitle    string
+	logTitle       string
 	sequence       uint64
 	notice         string
 	running        bool
@@ -94,19 +97,20 @@ type model struct {
 	commandLog     string
 }
 
-func newModel(brew string) model {
+func NewModel(brew string) model {
 	m := model{
 		brew: brew, width: 80, height: 24,
 		table: table.New(table.WithFocused(true), table.WithStyles(tableStyles())),
-		input: textinput.New(), output: viewport.New(),
+		input: textinput.New(), output: viewport.New(), logView: viewport.New(),
 	}
 	m.table.KeyMap.HalfPageUp.SetKeys("ctrl+u")
 	m.table.KeyMap.HalfPageDown.SetKeys("ctrl+d")
 	m.output.SoftWrap = true
+	m.logView.SoftWrap = true
 	m.input.CharLimit = 1024
 	m.input.Prompt = "› "
 	for _, a := range maintenanceActions {
-		m.pages[maintenancePage].rows = append(m.pages[maintenancePage].rows, entry{name: a.label})
+		m.pages[maintenancePage].rows = append(m.pages[maintenancePage].rows, commands.Entry{Name: a.label})
 	}
 	m.pages[maintenancePage].loaded = true
 	// Init can start this request without mutating its copy of the model.
@@ -124,36 +128,36 @@ func readPage(brew string, p page, request uint64, query string) tea.Cmd {
 		msg := pageLoaded{page: p, request: request}
 		switch p {
 		case installedPage:
-			msg.rows, msg.err = installedEntries(brew)
+			msg.rows, msg.err = commands.InstalledEntries(brew)
 		case outdatedPage:
-			msg.rows, msg.err = outdatedEntries(brew)
+			msg.rows, msg.err = commands.OutdatedEntries(brew)
 		case discoverPage:
-			msg.rows, msg.err = searchEntries(brew, query)
+			msg.rows, msg.err = commands.SearchEntries(brew, query)
 		case servicesPage:
-			msg.rows, msg.err = serviceEntries(brew)
+			msg.rows, msg.err = commands.ServiceEntries(brew)
 		case tapsPage:
-			msg.rows, msg.err = tapEntries(brew)
+			msg.rows, msg.err = commands.TapEntries(brew)
 		}
 		for i := range msg.rows {
 			row := &msg.rows[i]
-			row.version = plainOutput(row.version)
-			row.latest = plainOutput(row.latest)
-			row.status = plainOutput(row.status)
-			row.description = plainOutput(row.description)
+			row.Version = commands.PlainOutput(row.Version)
+			row.Latest = commands.PlainOutput(row.Latest)
+			row.Status = commands.PlainOutput(row.Status)
+			row.Description = commands.PlainOutput(row.Description)
 		}
-		slices.SortFunc(msg.rows, func(a, b entry) int {
-			if order := strings.Compare(a.name, b.name); order != 0 {
+		slices.SortFunc(msg.rows, func(a, b commands.Entry) int {
+			if order := strings.Compare(a.Name, b.Name); order != 0 {
 				return order
 			}
-			return strings.Compare(a.kind, b.kind)
+			return strings.Compare(a.Kind, b.Kind)
 		})
 		msg.rows = slices.CompactFunc(msg.rows, sameEntry)
 		return msg
 	}
 }
 
-func sameEntry(a, b entry) bool {
-	return a.name == b.name && a.kind == b.kind
+func sameEntry(a, b commands.Entry) bool {
+	return a.Name == b.Name && a.Kind == b.Kind
 }
 
 func (m *model) load(p page) tea.Cmd {
@@ -207,25 +211,25 @@ func (m *model) refreshAfterCommand() tea.Cmd {
 	return tea.Batch(m.load(installedPage), m.load(m.page))
 }
 
-func (m model) selected() (entry, bool) {
+func (m model) selected() (commands.Entry, bool) {
 	position := m.table.Cursor()
 	if position >= 0 && position < len(m.visible) {
 		return m.visible[position], true
 	}
-	return entry{}, false
+	return commands.Entry{}, false
 }
 
 func (m *model) syncTable(keepSelection bool) {
 	current, selected := m.selected()
 	state := m.pages[m.page]
-	var installed map[string]entry
+	var installed map[string]commands.Entry
 	if m.page == discoverPage || m.page == outdatedPage {
-		installed = make(map[string]entry)
+		installed = make(map[string]commands.Entry)
 		for _, row := range m.pages[installedPage].rows {
-			installed[row.kind+"/"+row.name] = row
-			if row.kind == cask && m.page == outdatedPage {
-				token := row.name[strings.LastIndex(row.name, "/")+1:]
-				installed[row.kind+"/"+token] = row
+			installed[row.Kind+"/"+row.Name] = row
+			if row.Kind == commands.Cask && m.page == outdatedPage {
+				token := row.Name[strings.LastIndex(row.Name, "/")+1:]
+				installed[row.Kind+"/"+token] = row
 			}
 		}
 	}
@@ -234,19 +238,19 @@ func (m *model) syncTable(keepSelection bool) {
 	cursor := 0
 	filter := strings.ToLower(state.filter)
 	for _, row := range state.rows {
-		lookupName := row.name
-		if row.inventoryName != "" {
-			lookupName = row.inventoryName
+		lookupName := row.Name
+		if row.InventoryName != "" {
+			lookupName = row.InventoryName
 		}
-		if match, found := installed[row.kind+"/"+lookupName]; found {
+		if match, found := installed[row.Kind+"/"+lookupName]; found {
 			if m.page == discoverPage {
-				match.name = row.name
+				match.Name = row.Name
 				row = match
 			} else {
-				row.name, row.description, row.details = match.name, match.description, match.details
+				row.Name, row.Description, row.Details = match.Name, match.Description, match.Details
 			}
 		}
-		fields := strings.Join([]string{row.name, row.kind, row.version, row.latest, row.status, row.description}, " ")
+		fields := strings.Join([]string{row.Name, row.Kind, row.Version, row.Latest, row.Status, row.Description}, " ")
 		if !strings.Contains(strings.ToLower(fields), filter) {
 			continue
 		}
@@ -269,13 +273,30 @@ func (m *model) keepSelectionVisible() {
 	m.listOffset = max(m.listOffset, cursor-height+1)
 }
 
-func (m model) needsPackageDetails(row entry) bool {
+func (m model) needsPackageDetails(row commands.Entry) bool {
 	return m.page == discoverPage && (m.mode == browseMode || m.focusedDetails()) && !m.pages[discoverPage].loading &&
-		(row.kind == formula || row.kind == cask) && !row.installed && row.details == nil
+		(row.Kind == commands.Formula || row.Kind == commands.Cask) && !row.Installed && row.Details == nil
 }
 
 func (m model) focusedDetails() bool {
 	return m.mode == outputMode && !m.commandPane && m.outputTitle == "Details"
+}
+
+func (m model) commandFocused() bool {
+	return m.mode == outputMode && m.commandPane
+}
+
+func (m *model) focusCommandLog() {
+	if m.logTitle != "" {
+		m.mode, m.commandPane = outputMode, true
+	}
+}
+
+func (m *model) activeOutput() *viewport.Model {
+	if m.commandFocused() {
+		return &m.logView
+	}
+	return &m.output
 }
 
 func (m *model) showOutput(title, body string) {
@@ -288,10 +309,12 @@ func (m *model) showOutput(title, body string) {
 func (m *model) runCommand(a action) tea.Cmd {
 	m.pending = a
 	m.commandLog = ""
-	m.showOutput(a.label, showCommand(a.args))
-	m.commandPane = true
+	m.logTitle = a.label
+	m.logView.SetContent(commands.ShowCommand(a.args))
+	m.logView.GotoTop()
+	m.mode, m.commandPane = outputMode, true
 	m.running = true
-	m.notice = "Running " + showCommand(a.args) + "…"
+	m.notice = "Running " + commands.ShowCommand(a.args) + "…"
 	layout := m.layout(len(m.footer()))
 	return startCommand(m.brew, slices.Clone(a.args), layout.right-4, layout.commandHeight-3)
 }
@@ -299,7 +322,7 @@ func (m *model) runCommand(a action) tea.Cmd {
 func (m *model) writeCommand(input string) {
 	if m.command != nil && input != "" {
 		if _, err := io.WriteString(m.command.terminal, input); err != nil {
-			m.notice = plainOutput(fmt.Sprintf("Could not send input: %v", err))
+			m.notice = commands.PlainOutput(fmt.Sprintf("Could not send input: %v", err))
 		}
 	}
 }
@@ -328,7 +351,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			brew, request := m.brew, m.pages[discoverPage].request
 			m.detailsPending = true
 			cmd = func() tea.Msg {
-				details, latest := readPackageDetails(brew, row)
+				details, latest := commands.ReadPackageDetails(brew, row)
 				return packageDetailsLoaded{row, request, details, latest}
 			}
 		}
@@ -336,9 +359,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.detailsPending = false
 		state := &m.pages[discoverPage]
 		if state.request == msg.request {
-			if i := slices.IndexFunc(state.rows, func(row entry) bool { return sameEntry(row, msg.row) }); i >= 0 {
+			if i := slices.IndexFunc(state.rows, func(row commands.Entry) bool { return sameEntry(row, msg.row) }); i >= 0 {
 				row := &state.rows[i]
-				row.details, row.description, row.latest = msg.details, plainOutput(msg.details.Desc), plainOutput(msg.latest)
+				row.Details, row.Description, row.Latest = msg.details, commands.PlainOutput(msg.details.Desc), commands.PlainOutput(msg.latest)
 				if m.page == discoverPage {
 					m.syncTable(true)
 					if m.focusedDetails() {
@@ -353,29 +376,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize(m.width, m.height)
 		cmd = m.command.read()
 	case commandOutput:
-		follow := m.output.AtBottom()
+		follow := m.logView.AtBottom()
 		m.commandLog += string(msg)
 		// shortcut: retain the latest 256 KiB, add disk-backed history if full build logs are needed.
 		if len(m.commandLog) > 256*1024 {
 			m.commandLog = m.commandLog[len(m.commandLog)-256*1024:]
 		}
-		body := plainOutput(strings.ReplaceAll(strings.ReplaceAll(m.commandLog, "\r\n", "\n"), "\r", "\n"))
-		m.output.SetContent(showCommand(m.pending.args) + "\n\n" + body)
+		body := commands.PlainOutput(strings.ReplaceAll(strings.ReplaceAll(m.commandLog, "\r\n", "\n"), "\r", "\n"))
+		m.logView.SetContent(commands.ShowCommand(m.pending.args) + "\n\n" + body)
 		if follow {
-			m.output.GotoBottom()
+			m.logView.GotoBottom()
 		}
 		cmd = m.command.read()
 	case commandFinished:
-		follow := m.output.AtBottom()
+		follow := m.logView.AtBottom()
 		m.running = false
 		m.command = nil
-		m.notice = "Completed  " + showCommand(msg.args)
+		m.notice = "Completed  " + commands.ShowCommand(msg.args)
 		if msg.err != nil {
-			m.notice = plainOutput(fmt.Sprintf("Failed  %s (%v)", showCommand(msg.args), msg.err))
+			m.notice = commands.PlainOutput(fmt.Sprintf("Failed  %s (%v)", commands.ShowCommand(msg.args), msg.err))
 		}
-		m.output.SetContent(m.output.GetContent() + "\n\n" + m.notice)
+		m.logView.SetContent(m.logView.GetContent() + "\n\n" + m.notice)
 		if follow {
-			m.output.GotoBottom()
+			m.logView.GotoBottom()
 		}
 		if m.pending.confirm {
 			cmd = m.refreshAfterCommand()
@@ -419,11 +442,11 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		switch key {
 		case "pgup", "pgdown", "home", "end":
 			if key == "home" {
-				m.output.GotoTop()
+				m.logView.GotoTop()
 			} else if key == "end" {
-				m.output.GotoBottom()
+				m.logView.GotoBottom()
 			} else {
-				m.output, _ = m.output.Update(msg)
+				m.logView, _ = m.logView.Update(msg)
 			}
 		default:
 			m.writeCommand(commandInput(msg))
@@ -441,7 +464,7 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			if m.mode == browseMode {
 				m.table.GotoTop()
 			} else {
-				m.output.GotoTop()
+				m.activeOutput().GotoTop()
 			}
 		}
 		m.gPending = !m.gPending
@@ -482,6 +505,7 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			return cmd
 		}
 	case outputMode, helpMode:
+		output := m.activeOutput()
 		switch key {
 		case "esc", "h", "q":
 			m.mode = browseMode
@@ -490,12 +514,12 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 				m.mode = browseMode
 			}
 		case "home":
-			m.output.GotoTop()
+			output.GotoTop()
 		case "G", "end":
-			m.output.GotoBottom()
+			output.GotoBottom()
 		default:
 			var cmd tea.Cmd
-			m.output, cmd = m.output.Update(msg)
+			*output, cmd = output.Update(msg)
 			return cmd
 		}
 	default:
@@ -526,6 +550,9 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "?":
 		m.showOutput("Keyboard help", m.keyboardHelp())
 		m.mode = helpMode
+	case "o":
+		m.focusCommandLog()
+
 	case "ctrl+f":
 		return tea.Batch(m.switchPage(discoverPage), m.openInput(searchInput))
 	case "/":
