@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/creack/pty"
 )
 
@@ -138,8 +139,8 @@ func TestCommandOutputPreservesScrollAndStripsSplitEscapes(t *testing.T) {
 	}
 }
 
-func TestCompactCommandPaneFitsTerminal(t *testing.T) {
-	for _, size := range [][2]int{{44, 14}, {70, 18}, {80, 24}, {132, 35}} {
+func TestCommandPaneFitsBelowDetails(t *testing.T) {
+	for _, size := range [][2]int{{44, 14}, {44, 24}, {70, 18}, {76, 14}, {80, 24}, {132, 35}} {
 		for _, mode := range []mode{confirmMode, outputMode} {
 			m := newModel("/unused/brew")
 			m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
@@ -151,8 +152,24 @@ func TestCompactCommandPaneFitsTerminal(t *testing.T) {
 				t.Errorf("command pane at %dx%d rendered %dx%d:\n%s", size[0], size[1], w, h, screen)
 			}
 			layout := m.layout(len(m.footer()))
-			if layout.commandHeight > 8 || layout.commandHeight > layout.listHeight || !strings.Contains(screen, "Installed") && size[0] >= 76 {
-				t.Errorf("the command pane should be compact and preserve the package view at %dx%d", size[0], size[1])
+			detailTop, detailHeight := layout.detailBounds(mode)
+			paneX := 0
+			if layout.wide {
+				paneX = layout.left
+				if layout.listHeight != detailHeight+layout.commandHeight {
+					t.Errorf("list should span both panes at %dx%d", size[0], size[1])
+				}
+			}
+			lines := strings.Split(ansi.Strip(screen), "\n")
+			if size != [2]int{44, 14} {
+				if detailHeight-layout.commandHeight != (detailHeight+layout.commandHeight)%2 ||
+					ansi.Cut(lines[detailTop+1], paneX+2, paneX+9) != "Details" {
+					t.Errorf("Details and the command pane should split the available height at %dx%d", size[0], size[1])
+				}
+			}
+			if ansi.Cut(lines[detailTop+detailHeight+1], paneX+2, paneX+9) != "Command" ||
+				m.output.Width() != layout.right-4 || m.output.Height() != layout.commandHeight-3 {
+				t.Errorf("command output should fit below Details at %dx%d", size[0], size[1])
 			}
 		}
 	}
