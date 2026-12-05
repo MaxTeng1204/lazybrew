@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/table"
@@ -406,6 +407,27 @@ func (m model) summary(width int) (string, string) {
 	}
 	if row.description != "" {
 		lines = append(lines, row.description)
+	}
+	if details := row.details; details != nil {
+		if details.unavailable {
+			lines = append(lines, "Package metadata unavailable · Enter for brew info")
+		}
+		for _, field := range []struct{ label, value string }{
+			{"License", details.License},
+			{"Homepage", details.Homepage},
+			{"Tap", details.Tap},
+			{"Dependencies", strings.Join(slices.Concat(details.Dependencies, details.DependsOn.Formula, details.DependsOn.Cask), ", ")},
+			{"Build dependencies", strings.Join(details.BuildDependencies, ", ")},
+		} {
+			if value := strings.TrimSpace(plainOutput(field.value)); value != "" {
+				lines = append(lines, field.label+"  "+value)
+			}
+		}
+		if caveats := strings.TrimSpace(plainOutput(details.Caveats)); caveats != "" {
+			lines = append(lines, "", "Notes", caveats)
+		}
+	} else if m.page == discoverPage && !row.installed {
+		lines = append(lines, "Loading package metadata…")
 	}
 	if m.page == outdatedPage && row.kind == cask && !m.installedInventoryReady() {
 		lines = append(lines, "", "Reload the installed inventory to manage this cask.")
