@@ -1,0 +1,157 @@
+# AGENTS.md
+
+Guidance for AI coding agents working on this repository. Adapted from
+[lazygit's AGENTS.md](https://github.com/jesseduffield/lazygit/blob/master/AGENTS.md).
+
+## Project overview
+
+Brewdeck is a keyboard-driven terminal UI for Homebrew on macOS, with a
+lazygit-inspired list and details layout. It uses Go 1.26 or newer, Bubble Tea v2,
+Bubbles v2, Lip Gloss v2, and a pseudo-terminal for interactive Homebrew commands.
+
+The application is a single `package main` in the repository root:
+
+- `main.go` — startup, platform checks, and locating `brew`.
+- `model.go` — Bubble Tea `Init`, `Update`, page state, navigation, and refreshes.
+- `view.go` — `View`, layout, rendering, footer, and keyboard help.
+- `mouse.go` — click handling, wheel scrolling, and pane focus.
+- `actions.go` — contextual actions, confirmation, and input handling.
+- `brew.go` — Homebrew reads, parsing, identifiers, and output sanitization.
+- `command.go` — interactive command execution, PTY events, input, and resizing.
+- `*_test.go` — unit and command integration tests, using a fake `brew`.
+- `.github/workflows/ci.yml` — verification and macOS builds.
+
+Keep this structure. Reuse existing helpers and components before adding new
+packages, dependencies, or abstractions.
+
+## Common commands
+
+Run commands from the repository root. This project uses Go directly; there is
+no `justfile` or Makefile.
+
+- `go run .` — run the TUI; requires macOS, Homebrew on `PATH`, and a terminal
+  at least 44 columns by 14 rows.
+- `go install .` — install the binary into the Go binary directory.
+- `go fmt ./...` — format Go code. Run before committing Go changes.
+- `go build .` — build the binary. It does not compile `_test.go` files, so also
+  run tests when changing types, interfaces, or helpers used by tests.
+- `go test ./...` — run all tests.
+- `go test ./... -run '^TestName$'` — run a focused test.
+- `go test -race ./...` — run all tests with the race detector, as CI does.
+- `go vet ./...` — run static checks.
+- `GOOS=darwin GOARCH=arm64 go build -o /tmp/brewdeck-arm64 .` — build for
+  Apple Silicon, as CI does.
+- `GOOS=darwin GOARCH=amd64 go build -o /tmp/brewdeck-amd64 .` — build for
+  Intel Macs, as CI does.
+
+For Go changes, run formatting, vet, race tests, and both macOS builds before
+handing off. Report checks that could not run and why. Documentation-only
+changes do not need a Go test run.
+
+## Prefer gopls MCP tools for Go symbol questions
+
+When gopls MCP tools are available, prefer them for type-aware questions about
+Go code: symbol references, fuzzy symbol searches, and package APIs.
+
+Use `rg` for strings, comments, config keys, non-Go files, and other textual
+searches. If gopls tools are unavailable, fall back to `rg` silently; do not
+install or start a server just for the task.
+
+## Don't read results immediately after a refresh
+
+`load`, `refresh`, and `refreshAfterCommand` schedule Homebrew reads through
+`tea.Cmd`. The new rows arrive later as `pageLoaded` messages and are applied
+by `Update`; calling a refresh does not synchronously populate the inventory.
+
+Preserve the request IDs in `pageState` and `pageLoaded`. They prevent an old
+search or refresh from overwriting newer results. Apply logic that needs fresh
+rows when the matching message is handled.
+
+## Keep model changes in the Bubble Tea event loop
+
+Do Homebrew I/O in commands or workers and send results back as messages.
+Workers must not mutate the model, table, or viewports directly. Capture the
+inputs a command needs before starting it; clone argument slices when they
+could otherwise share mutable state.
+
+`View` renders state; keep subprocess execution and state changes out of it.
+Do not add runtime goroutine identity or UI-thread detection.
+
+## Fix data races when you find them
+
+Do not leave a known data race unaddressed. If you discover one during another
+task, explain it and where the fix belongs. Fix small, connected races in the
+same change; flag unrelated work clearly so it can be reviewed separately.
+
+A mutex hidden behind one type's API is fine when shared state needs it.
+Prefer the existing message and channel flow for model updates.
+
+## Preserve Homebrew command safety
+
+Use `exec.Command` or `exec.CommandContext` with argument slices, as the
+existing helpers do. `showCommand` formats commands for display; it is not
+an execution mechanism.
+
+Validate package and tap names with `validIdentifier`. Preserve qualified
+`owner/tap/name` identities and explicit formula/cask flags. Search queries
+remain a single argument after `--`; Brewfile paths remain a single
+`--file=...` argument.
+
+Use `change` for actions that modify Homebrew state. Show the full command
+and wait for confirmation before execution. Preserve cancellation, visible
+confirmation on small terminals, and the Brewfile trust warning: Homebrew
+executes Brewfiles as Ruby, including for `bundle check`. Keep export from
+overwriting an existing Brewfile.
+
+Retain read timeouts, stderr and exit errors, partial results, terminal output
+sanitization through `plainOutput`, and inventory refreshes after changes.
+Preserve interactive input, Ctrl+C interruption, PTY resizing and cleanup,
+and the latest 256 KiB command output limit.
+
+## Test conventions
+
+Use the standard `testing` package and the existing `t.Fatal`, `t.Fatalf`, and
+`t.Errorf` style. Do not add an assertion dependency for a few tests.
+
+Use `fakeBrew(t, body)` from `brew_test.go` for subprocess tests; it creates an
+executable in `t.TempDir()`. Tests must not modify the developer's Homebrew
+installation or services. Use `newModel` and `updateModel` for state tests,
+and `startTestCommand` and `nextCommandEvent` for interactive command tests.
+`updateModel` discards returned commands; explicitly execute and feed back
+messages when a test needs asynchronous results.
+
+Add a focused regression test for changed behavior. Command and concurrency
+tests must pass under the race detector. Keep temporary files isolated and
+use cleanup and bounded waits for subprocesses.
+
+For UI changes, check the minimum 44-by-14 layout and larger terminals,
+selection visibility, scrolling, pane focus, and confirmation/cancellation.
+Keep keyboard access and help consistent with mouse behavior.
+
+## Keep documentation and shortcuts in sync
+
+Update `README.md` when user-visible behavior, commands, or shortcuts change.
+Keep action definitions in `actions.go`, key handling in `model.go`, help and
+footer text in `view.go`, mouse handling in `mouse.go`, and relevant tests
+consistent. Documentation is maintained directly; there are no generated
+keybinding cheatsheets or translation files.
+
+Use branch names such as `feat/package-search` and Conventional Commits such
+as `feat: add package search`, following the README.
+After completing and verifying a feature or fix, commit the finished changes
+and push them to the branch's configured remote without waiting for a separate
+request.
+
+## Keep searches scoped to the project
+
+Start searches in the working tree. Do not scan the host filesystem from `/`.
+Dependencies are Go modules declared in `go.mod` and `go.sum`, not vendored
+packages. If dependency internals are needed, read the specific module source
+or upstream documentation.
+
+## Bubble Tea is a dependency
+
+The TUI stack comes from `charm.land/bubbletea/v2`, `charm.land/bubbles/v2`,
+and `charm.land/lipgloss/v2`. Follow their v2 APIs and the existing code.
+UI behavior in this project belongs in the model, view, and mouse handlers;
+there is no in-tree gocui fork.
