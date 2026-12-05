@@ -43,6 +43,7 @@ const (
 	inputMode
 	confirmMode
 	outputMode
+	helpMode
 )
 
 type pageLoaded struct {
@@ -305,6 +306,7 @@ func (m *model) writeCommand(input string) {
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
+	previousMode := m.mode
 	footerRows := len(m.footer())
 	previousLayout := m.layout(footerRows)
 	previousPage := m.page
@@ -400,7 +402,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if current, _ := m.selected(); m.page != previousPage || current != previousEntry {
 		m.detailOffset = 0
 	}
-	if footerRows != len(m.footer()) || previousLayout != m.layout(len(m.footer())) {
+	if previousMode != m.mode || footerRows != len(m.footer()) || previousLayout != m.layout(len(m.footer())) {
 		m.resize(m.width, m.height)
 	}
 	m.keepSelectionVisible()
@@ -479,10 +481,14 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.output, cmd = m.output.Update(msg)
 			return cmd
 		}
-	case outputMode:
+	case outputMode, helpMode:
 		switch key {
 		case "esc", "h", "q":
 			m.mode = browseMode
+		case "?":
+			if m.mode == helpMode {
+				m.mode = browseMode
+			}
 		case "home":
 			m.output.GotoTop()
 		case "G", "end":
@@ -519,6 +525,7 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.switchPage((m.page + pageCount - 1) % pageCount)
 	case "?":
 		m.showOutput("Keyboard help", m.keyboardHelp())
+		m.mode = helpMode
 	case "ctrl+f":
 		return tea.Batch(m.switchPage(discoverPage), m.openInput(searchInput))
 	case "/":
