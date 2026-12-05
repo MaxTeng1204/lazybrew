@@ -1,4 +1,4 @@
-package main
+package gui
 
 import (
 	"strings"
@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/MaxTeng1204/brewdeck/pkg/commands"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -15,12 +16,12 @@ func updateModel(m model, msg tea.Msg) model {
 }
 
 func TestCommandsRequireConfirmation(t *testing.T) {
-	m := newModel("/unused/brew")
-	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
+	m := NewModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 	key := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
 	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyDelete})
 	m = next.(model)
-	if cmd != nil || m.mode != confirmMode || showCommand(m.pending.args) != "brew uninstall --formula git" {
+	if cmd != nil || m.mode != confirmMode || commands.ShowCommand(m.pending.args) != "brew uninstall --formula git" {
 		t.Fatal("uninstall should show the exact command and wait for confirmation")
 	}
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -35,8 +36,8 @@ func TestCommandsRequireConfirmation(t *testing.T) {
 }
 
 func TestHiddenConfirmationBlocksCommands(t *testing.T) {
-	m := newModel("/unused/brew")
-	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
+	m := NewModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyDelete})
 	m = updateModel(m, tea.WindowSizeMsg{Width: minTerminalWidth - 1, Height: minTerminalHeight})
 	next, cmd := m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
@@ -55,7 +56,7 @@ func TestHiddenConfirmationBlocksCommands(t *testing.T) {
 }
 
 func TestOutOfOrderSearchResults(t *testing.T) {
-	m := newModel("/unused/brew")
+	m := NewModel("/unused/brew")
 	m.switchPage(discoverPage)
 	m.pages[discoverPage].query = "old"
 	m.load(discoverPage)
@@ -63,20 +64,20 @@ func TestOutOfOrderSearchResults(t *testing.T) {
 	m.pages[discoverPage].query = "new"
 	m.load(discoverPage)
 	second := m.pages[discoverPage].request
-	m = updateModel(m, pageLoaded{page: discoverPage, request: second, rows: []entry{{name: "new", kind: cask}}})
-	m = updateModel(m, pageLoaded{page: discoverPage, request: first, rows: []entry{{name: "old", kind: formula}}})
-	if row, ok := m.selected(); !ok || row.name != "new" {
+	m = updateModel(m, pageLoaded{page: discoverPage, request: second, rows: []commands.Entry{{Name: "new", Kind: commands.Cask}}})
+	m = updateModel(m, pageLoaded{page: discoverPage, request: first, rows: []commands.Entry{{Name: "old", Kind: commands.Formula}}})
+	if row, ok := m.selected(); !ok || row.Name != "new" {
 		t.Fatalf("stale search replaced the current inventory: %+v", row)
 	}
 }
 
 func TestLayoutFitsTerminal(t *testing.T) {
 	for _, size := range [][2]int{{44, 14}, {70, 18}, {80, 24}, {132, 35}} {
-		m := newModel("/unused/brew")
+		m := NewModel("/unused/brew")
 		m.resize(size[0], size[1])
-		m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{
-			name: "internationalization", kind: formula, description: strings.Repeat("Development library. ", 25),
-			installed: true, pinned: true,
+		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{
+			Name: "internationalization", Kind: commands.Formula, Description: strings.Repeat("Development library. ", 25),
+			Installed: true, Pinned: true,
 		}}})
 		for _, mode := range []mode{browseMode, inputMode, confirmMode, outputMode} {
 			m.showOutput("Long command output", strings.Repeat("Some output from Homebrew.\n", 30))
@@ -90,10 +91,10 @@ func TestLayoutFitsTerminal(t *testing.T) {
 }
 
 func TestResizingKeepsSelectedRowVisible(t *testing.T) {
-	m := newModel("/unused/brew")
-	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{
-		{name: "first-package", kind: formula, installed: true},
-		{name: "selected-package", kind: formula, installed: true},
+	m := NewModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
+		{Name: "first-package", Kind: commands.Formula, Installed: true},
+		{Name: "selected-package", Kind: commands.Formula, Installed: true},
 	}})
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = updateModel(m, tea.WindowSizeMsg{Width: minTerminalWidth, Height: minTerminalHeight})
@@ -103,11 +104,11 @@ func TestResizingKeepsSelectedRowVisible(t *testing.T) {
 }
 
 func TestVimNavigation(t *testing.T) {
-	m := newModel("/unused/brew")
-	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{
-		{name: "first", kind: formula, installed: true},
-		{name: "second", kind: formula, installed: true},
-		{name: "last", kind: formula, installed: true},
+	m := NewModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
+		{Name: "first", Kind: commands.Formula, Installed: true},
+		{Name: "second", Kind: commands.Formula, Installed: true},
+		{Name: "last", Kind: commands.Formula, Installed: true},
 	}})
 	for _, step := range []struct {
 		keys string
@@ -123,8 +124,8 @@ func TestVimNavigation(t *testing.T) {
 		for _, r := range step.keys {
 			m = updateModel(m, tea.KeyPressMsg{Code: r, Text: string(r)})
 		}
-		if row, ok := m.selected(); !ok || row.name != step.row {
-			t.Fatalf("after %q selected %q, want %q", step.keys, row.name, step.row)
+		if row, ok := m.selected(); !ok || row.Name != step.row {
+			t.Fatalf("after %q selected %q, want %q", step.keys, row.Name, step.row)
 		}
 	}
 	m = updateModel(m, tea.KeyPressMsg{Code: 'h', Text: "h"})
@@ -136,29 +137,29 @@ func TestVimNavigation(t *testing.T) {
 func TestContextualShortcutsRunDirectly(t *testing.T) {
 	for _, test := range []struct {
 		page     page
-		row      entry
+		row      commands.Entry
 		key      tea.KeyPressMsg
 		hint     string
 		command  string
 		wantMode mode
 		inFooter bool
 	}{
-		{outdatedPage, entry{name: "git", kind: formula, installed: true}, tea.KeyPressMsg{Code: 'X', Text: "X"}, "unlink", "brew unlink --formula git", confirmMode, false},
-		{discoverPage, entry{}, tea.KeyPressMsg{Code: 'C', Text: "C"}, "install cask", "brew install --cask", inputMode, false},
-		{servicesPage, entry{name: "redis"}, tea.KeyPressMsg{Code: 't', Text: "t"}, "run", "brew services run redis", confirmMode, true},
-		{tapsPage, entry{}, tea.KeyPressMsg{Code: 'n', Text: "n"}, "add tap", "brew tap", inputMode, true},
-		{tapsPage, entry{name: "owner/tap"}, tea.KeyPressMsg{Code: tea.KeyDelete}, "remove", "brew untap owner/tap", confirmMode, true},
-		{installedPage, entry{name: "git", kind: formula, installed: true}, tea.KeyPressMsg{Code: tea.KeyDelete}, "uninstall", "brew uninstall --formula git", confirmMode, true},
-		{installedPage, entry{name: "git", kind: formula, installed: true}, tea.KeyPressMsg{Code: 'd', Text: "d"}, "deps", "brew deps --tree --formula git", outputMode, false},
-		{installedPage, entry{name: "git", kind: formula, installed: true}, tea.KeyPressMsg{Code: 'D', Text: "D"}, "dependents", "brew uses --installed --formula git", outputMode, false},
-		{installedPage, entry{name: "git", kind: formula, installed: true}, tea.KeyPressMsg{Code: 'R', Text: "R"}, "reinstall", "brew reinstall --formula git", confirmMode, false},
-		{maintenancePage, entry{name: "Update Homebrew and taps"}, tea.KeyPressMsg{Code: tea.KeyEnter}, "open", "brew update", confirmMode, true},
+		{outdatedPage, commands.Entry{Name: "git", Kind: commands.Formula, Installed: true}, tea.KeyPressMsg{Code: 'X', Text: "X"}, "unlink", "brew unlink --formula git", confirmMode, false},
+		{discoverPage, commands.Entry{}, tea.KeyPressMsg{Code: 'C', Text: "C"}, "install cask", "brew install --cask", inputMode, false},
+		{servicesPage, commands.Entry{Name: "redis"}, tea.KeyPressMsg{Code: 't', Text: "t"}, "run", "brew services run redis", confirmMode, true},
+		{tapsPage, commands.Entry{}, tea.KeyPressMsg{Code: 'n', Text: "n"}, "add tap", "brew tap", inputMode, true},
+		{tapsPage, commands.Entry{Name: "owner/tap"}, tea.KeyPressMsg{Code: tea.KeyDelete}, "remove", "brew untap owner/tap", confirmMode, true},
+		{installedPage, commands.Entry{Name: "git", Kind: commands.Formula, Installed: true}, tea.KeyPressMsg{Code: tea.KeyDelete}, "uninstall", "brew uninstall --formula git", confirmMode, true},
+		{installedPage, commands.Entry{Name: "git", Kind: commands.Formula, Installed: true}, tea.KeyPressMsg{Code: 'd', Text: "d"}, "deps", "brew deps --tree --formula git", outputMode, false},
+		{installedPage, commands.Entry{Name: "git", Kind: commands.Formula, Installed: true}, tea.KeyPressMsg{Code: 'D', Text: "D"}, "dependents", "brew uses --installed --formula git", outputMode, false},
+		{installedPage, commands.Entry{Name: "git", Kind: commands.Formula, Installed: true}, tea.KeyPressMsg{Code: 'R', Text: "R"}, "reinstall", "brew reinstall --formula git", confirmMode, false},
+		{maintenancePage, commands.Entry{Name: "Update Homebrew and taps"}, tea.KeyPressMsg{Code: tea.KeyEnter}, "open", "brew update", confirmMode, true},
 	} {
-		m := newModel("/unused/brew")
+		m := NewModel("/unused/brew")
 		m.resize(minTerminalWidth, minTerminalHeight)
 		m.switchPage(test.page)
-		if test.row.name != "" {
-			m = updateModel(m, pageLoaded{page: test.page, request: m.pages[test.page].request, rows: []entry{test.row}})
+		if test.row.Name != "" {
+			m = updateModel(m, pageLoaded{page: test.page, request: m.pages[test.page].request, rows: []commands.Entry{test.row}})
 		}
 		screen := m.render()
 		if w, h := lipgloss.Size(screen); w != minTerminalWidth || h != minTerminalHeight {
@@ -175,7 +176,7 @@ func TestContextualShortcutsRunDirectly(t *testing.T) {
 		}
 		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 		m = updateModel(m, test.key)
-		if m.mode != test.wantMode || showCommand(m.pending.args) != test.command || m.running != (test.wantMode == outputMode) {
+		if m.mode != test.wantMode || commands.ShowCommand(m.pending.args) != test.command || m.running != (test.wantMode == outputMode) {
 			t.Errorf("%q did not open the expected command: %v", test.key.String(), m.pending)
 		}
 	}
@@ -183,7 +184,7 @@ func TestContextualShortcutsRunDirectly(t *testing.T) {
 
 func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 	for p := installedPage; p < pageCount; p++ {
-		m := newModel("/unused/brew")
+		m := NewModel("/unused/brew")
 		m.switchPage(p)
 		m.pages[p].filter = "existing filter"
 		m = updateModel(m, tea.KeyPressMsg{Code: '/', Text: "/"})
@@ -208,8 +209,8 @@ func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 }
 
 func TestReloadKey(t *testing.T) {
-	m := newModel("/unused/brew")
-	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
+	m := NewModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 	next, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	m = next.(model)
 	if cmd == nil || m.mode != browseMode || !m.pages[installedPage].loading || m.running {
@@ -218,8 +219,8 @@ func TestReloadKey(t *testing.T) {
 }
 
 func TestFooterGroupsActionsAndNavigation(t *testing.T) {
-	m := newModel("/unused/brew")
-	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
+	m := NewModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 	footer := m.footer()
 	if len(footer) > 3 || !strings.Contains(ansi.Strip(footer[0]), "Del uninstall") {
 		t.Fatalf("common actions should fit on one row at 80 columns: %v", footer)
@@ -231,7 +232,7 @@ func TestFooterGroupsActionsAndNavigation(t *testing.T) {
 
 func TestHomeAndEndInOutput(t *testing.T) {
 	for _, mode := range []mode{outputMode, confirmMode} {
-		m := newModel("/unused/brew")
+		m := NewModel("/unused/brew")
 		m.showOutput("Output", strings.Repeat("Some output.\n", 50))
 		m.mode = mode
 		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEnd})

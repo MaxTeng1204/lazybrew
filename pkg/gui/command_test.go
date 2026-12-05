@@ -1,4 +1,4 @@
-package main
+package gui
 
 import (
 	"strings"
@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/MaxTeng1204/brewdeck/pkg/commands"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/creack/pty"
 )
@@ -50,8 +51,8 @@ printf '\naccepted\n'
 printf 'test failure\n' >&2
 exit 7
 `)
-	m := newModel(brew)
-	m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
+	m := NewModel(brew)
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 	m = updateModel(m, tea.KeyPressMsg{Code: 'R', Text: "R"})
 	if m.mode != confirmMode || !strings.Contains(m.output.GetContent(), "brew reinstall --formula git") {
 		t.Fatal("the command should appear in the pane before confirmation")
@@ -96,7 +97,7 @@ exit 7
 		t.Fatal("o should refocus the completed log")
 	}
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	m = updateModel(m, pageLoaded{page: installedPage, request: m.pages[installedPage].request, rows: []entry{{name: "git", kind: formula, installed: true}}})
+	m = updateModel(m, pageLoaded{page: installedPage, request: m.pages[installedPage].request, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 	m = updateModel(m, tea.KeyPressMsg{Code: 'R', Text: "R"})
 	if m.mode != confirmMode {
 		t.Fatal("the next command should still show a confirmation preview")
@@ -112,7 +113,7 @@ func TestCommandInterrupt(t *testing.T) {
 printf 'ready\n'
 read -r response
 `)
-	m := newModel(brew)
+	m := NewModel(brew)
 	cmd := m.runCommand(inspect("", "", "Test command", "info"))
 	m = startTestCommand(t, m, cmd)
 	session := m.command
@@ -129,7 +130,7 @@ read -r response
 }
 
 func TestCommandStartFailure(t *testing.T) {
-	m := newModel("/missing/brew")
+	m := NewModel("/missing/brew")
 	cmd := m.runCommand(inspect("", "", "Information", "info"))
 	m = updateModel(m, cmd())
 	if m.running || m.mode != outputMode || !strings.Contains(m.logView.GetContent(), "Failed") {
@@ -138,7 +139,7 @@ func TestCommandStartFailure(t *testing.T) {
 }
 
 func TestCommandOutputPreservesScrollAndStripsSplitEscapes(t *testing.T) {
-	m := newModel("/unused/brew")
+	m := NewModel("/unused/brew")
 	m.runCommand(inspect("", "", "Test output", "info"))
 	m.resize(m.width, m.height)
 	m.command = &commandSession{events: make(chan tea.Msg)}
@@ -161,8 +162,8 @@ func TestCommandOutputPreservesScrollAndStripsSplitEscapes(t *testing.T) {
 func TestCommandPaneFitsBelowDetails(t *testing.T) {
 	for _, size := range [][2]int{{44, 14}, {44, 24}, {70, 18}, {76, 14}, {80, 24}, {132, 35}} {
 		for _, mode := range []mode{browseMode, inputMode, confirmMode, outputMode} {
-			m := newModel("/unused/brew")
-			m = updateModel(m, pageLoaded{page: installedPage, rows: []entry{{name: "git", kind: formula, installed: true}}})
+			m := NewModel("/unused/brew")
+			m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 			m.choose(change("R", "reinstall", "Reinstall package", "reinstall", "--formula", "owner/tap/package-with-a-long-name"))
 			m.mode = mode
 			if mode == outputMode {

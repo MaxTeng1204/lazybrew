@@ -1,10 +1,11 @@
-package main
+package gui
 
 import (
 	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/MaxTeng1204/brewdeck/pkg/commands"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -31,13 +32,13 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		if msg.X >= 2 && msg.X < layout.left-2 && msg.Y >= 5 && msg.Y < 1+layout.listHeight {
 			row = m.listOffset + msg.Y - 5
 		}
-		var clicked entry
+		var clicked commands.Entry
 		if row >= 0 && row < len(m.visible) {
 			clicked = m.visible[row]
 		}
 		m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
-		if clicked.name != "" {
-			row = slices.IndexFunc(m.visible, func(row entry) bool { return sameEntry(row, clicked) })
+		if clicked.Name != "" {
+			row = slices.IndexFunc(m.visible, func(row commands.Entry) bool { return sameEntry(row, clicked) })
 			if row >= 0 {
 				m.table.SetCursor(row)
 			}
