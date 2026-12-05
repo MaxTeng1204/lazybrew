@@ -33,6 +33,7 @@ const helpText = `Navigate
   Ctrl+u / Ctrl+d      Move half a page
   Home / End, gg / G    Jump to start or end
   Enter                Inspect a row or open a Maintenance command
+  Left click           Switch tabs, select rows, or focus a pane
   /                    Filter the current list on any tab
   Ctrl+F               Search the Homebrew catalog from any tab
   Ctrl+R               Reload the current listing
@@ -150,6 +151,7 @@ func (m model) tableRow(row entry) table.Row {
 func (m model) View() tea.View {
 	screen := tea.NewView(m.render())
 	screen.AltScreen = true
+	screen.MouseMode = tea.MouseModeCellMotion
 	return screen
 }
 
@@ -157,14 +159,7 @@ func (m model) fitsTerminal() bool {
 	return m.width >= minTerminalWidth && m.height >= minTerminalHeight
 }
 
-func (m model) render() string {
-	if !m.fitsTerminal() {
-		message := fmt.Sprintf("Resize to %d×%d · q quit", minTerminalWidth, minTerminalHeight)
-		return ansi.Truncate(message, m.width, "…")
-	}
-	footer := m.footer()
-	layout := m.layout(len(footer))
-	top := heading.Foreground(gold).Render(" BREWDECK ") + " Homebrew package manager"
+func (m model) tabs() []string {
 	labels := pageNames
 	if m.width < 76 {
 		labels = shortPageNames
@@ -179,6 +174,17 @@ func (m model) render() string {
 		}
 		tabs = append(tabs, tab)
 	}
+	return tabs
+}
+
+func (m model) render() string {
+	if !m.fitsTerminal() {
+		message := fmt.Sprintf("Resize to %d×%d · q quit", minTerminalWidth, minTerminalHeight)
+		return ansi.Truncate(message, m.width, "…")
+	}
+	footer := m.footer()
+	layout := m.layout(len(footer))
+	top := heading.Foreground(gold).Render(" BREWDECK ") + " Homebrew package manager"
 
 	var body string
 	if layout.wide || m.mode == browseMode || layout.commandHeight > 0 {
@@ -218,7 +224,7 @@ func (m model) render() string {
 	} else if m.pages[m.page].loading {
 		notice = "Loading " + strings.ToLower(pageNames[m.page]) + "…  " + notice
 	}
-	screen := []string{top, strings.Join(tabs, ""), body, " " + ansi.Truncate(notice, m.width-1, "…")}
+	screen := []string{top, strings.Join(m.tabs(), ""), body, " " + ansi.Truncate(notice, m.width-1, "…")}
 	return strings.Join(append(screen, footer...), "\n")
 }
 

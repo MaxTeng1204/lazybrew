@@ -25,6 +25,8 @@ Use `go install .` to install `brewdeck` in your Go binary directory. Add that d
 
 Use **Tab/Shift+Tab** or **←/→** to switch tabs and **↑/↓** to move through a list. Use **1–6** to jump directly to a tab, **Home/End** to jump to the first or last row, and **PgUp/PgDn** to move a page. Vim shortcuts **h/l**, **j/k**, **gg/G**, and **Ctrl+u/Ctrl+d** also work.
 
+Left-click a tab to switch pages, a list row to select it, or the Details pane to focus it for keyboard scrolling. Clicking the list returns to browsing and cancels any open input or confirmation. Clicks are ignored while a command runs.
+
 Press **Enter** to inspect a selection or open a Maintenance command. Use **/** to filter the current list on any tab, **Ctrl+F** to search the catalog, and **Ctrl+R** to reload. The footer separates common actions from navigation. Press **?** for all shortcuts available for the current selection and **q** to quit.
 
 For packages, use **i** to install, **u** to upgrade, **p** to pin or unpin, and **Del** to uninstall. Secondary shortcuts include **d** for dependencies, **D** for dependents, **R** to reinstall, and **L/X** to link or unlink formulae. **Del** also removes a selected tap. On a Mac keyboard, use **Fn+Delete** for **Del**.
