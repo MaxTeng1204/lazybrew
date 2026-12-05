@@ -68,8 +68,9 @@ func (m *model) handleWheel(msg tea.MouseWheelMsg, l layout) {
 
 	top, height := l.detailBounds(m.mode)
 	commandTop := top + height
-	inDetails := (!l.wide || msg.X >= l.left) && msg.Y >= top && msg.Y < commandTop
-	inCommand := msg.Y >= commandTop && msg.Y < commandTop+l.commandHeight
+	inRightPane := !l.wide || msg.X >= l.left
+	inDetails := inRightPane && msg.Y >= top && msg.Y < commandTop
+	inCommand := inRightPane && msg.Y >= commandTop && msg.Y < commandTop+l.commandHeight
 	switch {
 	case inCommand || (inDetails && l.commandHeight == 0 && m.mode == outputMode):
 		m.output.SetYOffset(m.output.YOffset() + delta)

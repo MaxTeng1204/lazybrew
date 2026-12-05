@@ -44,7 +44,7 @@ const helpText = `Navigate
 
 The footer shows common actions; this help includes every action for the selection.
 Use y to confirm a command or Esc to cancel.
-Commands run in the bottom pane. Type responses and press Enter to send them.
+Commands run below Details. Type responses and press Enter to send them.
 While running, Ctrl+C interrupts and PgUp/PgDn or Home/End scroll the output.
 Esc closes the pane after completion.`
 
@@ -73,20 +73,29 @@ type layout struct {
 func (m model) layout(footerRows int) layout {
 	height := max(minTerminalHeight, m.height) - 3 - footerRows
 	width := max(minTerminalWidth, m.width)
-	commandHeight := 0
-	if m.commandPane && (m.mode == outputMode || m.mode == confirmMode) {
-		commandHeight = min(8, max(5, height/3))
-		height -= commandHeight
-	}
+	command := m.commandPane && (m.mode == outputMode || m.mode == confirmMode)
+	l := layout{left: width, right: width, listHeight: height}
 	if width >= 76 {
-		left := width * 45 / 100
-		return layout{left, width - left, height, height, commandHeight, true}
+		l.wide = true
+		l.left = width * 45 / 100
+		l.right = width - l.left
+		l.detailHeight = height
+	} else if command {
+		l.listHeight = max(5, (height+1)/3)
+		l.detailHeight = height - l.listHeight
+	} else if height >= 9 {
+		l.listHeight = (height + 1) / 2
+		l.detailHeight = height - l.listHeight
 	}
-	if height < 9 {
-		return layout{width, width, height, 0, commandHeight, false}
+	if command {
+		l.commandHeight = l.detailHeight / 2
+		if l.detailHeight < 8 {
+			// Each pane needs four rows to display a title and one line of content.
+			l.commandHeight = l.detailHeight
+		}
+		l.detailHeight -= l.commandHeight
 	}
-	list := (height + 1) / 2
-	return layout{width, width, list, height - list, commandHeight, false}
+	return l
 }
 
 func (l layout) showsList(mode mode) bool {
@@ -130,16 +139,12 @@ func (m *model) resize(width, height int) {
 	m.table.SetCursor(m.table.Cursor())
 	m.keepSelectionVisible()
 	m.input.SetWidth(layout.right - 7)
-	detailHeight := layout.detailHeight
-	if !layout.wide {
-		detailHeight += layout.listHeight
-	}
+	_, outputHeight := layout.detailBounds(outputMode)
 	m.output.SetWidth(layout.right - 4)
-	m.output.SetHeight(detailHeight - 3)
 	if layout.commandHeight > 0 {
-		m.output.SetWidth(max(minTerminalWidth, width) - 4)
-		m.output.SetHeight(layout.commandHeight - 3)
+		outputHeight = layout.commandHeight
 	}
+	m.output.SetHeight(outputHeight - 3)
 	if m.command != nil {
 		if err := m.command.resize(m.output.Width(), m.output.Height()); err != nil {
 			m.notice = plainOutput(fmt.Sprintf("Could not resize command terminal: %v", err))
@@ -208,24 +213,30 @@ func (m model) render() string {
 		body = panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
 	}
 	_, detailHeight := layout.detailBounds(m.mode)
+	var right string
 	if detailHeight > 0 {
 		detailTitle, detail := m.detailView(layout, detailHeight)
-		right := panel(detailTitle, detail, layout.right, detailHeight, m.mode != browseMode && layout.commandHeight == 0)
-		switch {
-		case layout.wide:
-			body = lipgloss.JoinHorizontal(lipgloss.Top, body, right)
-		case body == "":
-			body = right
-		default:
-			body += "\n" + right
-		}
+		right = panel(detailTitle, detail, layout.right, detailHeight, m.mode != browseMode && layout.commandHeight == 0)
 	}
 	if layout.commandHeight > 0 {
 		title := "Command · " + m.outputTitle
 		if m.running {
 			title += " · Running"
 		}
-		body += "\n" + panel(title, m.output.View(), m.width, layout.commandHeight, true)
+		command := panel(title, m.output.View(), layout.right, layout.commandHeight, true)
+		if right != "" {
+			right += "\n"
+		}
+		right += command
+	}
+	switch {
+	case right == "":
+	case layout.wide:
+		body = lipgloss.JoinHorizontal(lipgloss.Top, body, right)
+	case body == "":
+		body = right
+	default:
+		body += "\n" + right
 	}
 
 	notice := m.notice

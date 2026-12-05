@@ -272,7 +272,7 @@ func (m *model) runCommand(a action) tea.Cmd {
 	m.running = true
 	m.notice = "Running " + showCommand(a.args) + "…"
 	layout := m.layout(len(m.footer()))
-	return startCommand(m.brew, slices.Clone(a.args), m.width-4, layout.commandHeight-3)
+	return startCommand(m.brew, slices.Clone(a.args), layout.right-4, layout.commandHeight-3)
 }
 
 func (m *model) writeCommand(input string) {

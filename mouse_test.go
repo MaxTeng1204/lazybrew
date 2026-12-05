@@ -143,11 +143,12 @@ func TestClickCompactAndCommandPanes(t *testing.T) {
 		m.commandPane = true
 		m.resize(width, 24)
 		layout = m.layout(len(m.footer()))
-		commandY := 2 + layout.listHeight
-		if !layout.wide {
-			commandY += layout.detailHeight
+		top, height := layout.detailBounds(m.mode)
+		commandX := 2
+		if layout.wide {
+			commandX += layout.left
 		}
-		m = click(m, 2, commandY+1)
+		m = click(m, commandX, top+height+1)
 		if m.mode != outputMode {
 			t.Fatal("clicking the command pane must keep output focused")
 		}
@@ -210,20 +211,23 @@ func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 			m.resize(width, 24)
 			m.output.GotoBottom()
 			l = m.layout(len(m.footer()))
-			commandTop := 2 + l.listHeight
-			if !l.wide {
-				commandTop += l.detailHeight
+			top, height := l.detailBounds(m.mode)
+			commandTop := top + height
+			commandX := 2
+			if l.wide {
+				commandX += l.left
+				wheel(tea.MouseWheelUp, 2, commandTop+2)
 			}
 			wheel(tea.MouseWheelUp, 2, 5)
-			wheel(tea.MouseWheelUp, 2, commandTop+l.commandHeight)
+			wheel(tea.MouseWheelUp, commandX, commandTop+l.commandHeight)
 			if !m.output.AtBottom() || m.table.Cursor() != 0 {
 				t.Fatal("wheel over the list or status line should leave the running command alone")
 			}
-			wheel(tea.MouseWheelUp, 2, commandTop+2)
+			wheel(tea.MouseWheelUp, commandX, commandTop+2)
 			if !m.running || m.output.AtBottom() {
 				t.Fatal("wheel over a live command should scroll its output")
 			}
-			wheel(tea.MouseWheelDown, 2, commandTop+2)
+			wheel(tea.MouseWheelDown, commandX, commandTop+2)
 			if !m.output.AtBottom() {
 				t.Fatal("wheel down should return live output to the bottom")
 			}
