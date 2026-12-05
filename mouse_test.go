@@ -157,3 +157,74 @@ func TestClickCompactAndCommandPanes(t *testing.T) {
 		}
 	}
 }
+
+func TestWheelScrollsPaneUnderPointer(t *testing.T) {
+	for _, width := range []int{44, 80} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			m := newModel("/unused/brew")
+			m.resize(width, 24)
+			var rows []entry
+			for i := range 12 {
+				rows = append(rows, entry{name: fmt.Sprintf("package-%02d", i), description: "first line\n" + strings.Repeat("description\n", 30)})
+			}
+			m = updateModel(m, pageLoaded{page: installedPage, rows: rows})
+			wheel := func(button tea.MouseButton, x, y int) {
+				m = updateModel(m, tea.MouseWheelMsg{X: x, Y: y, Button: button})
+			}
+			l := m.layout(len(m.footer()))
+			x, y := l.left+2, 4
+			if !l.wide {
+				x, y = 2, 2+l.listHeight
+			}
+			if !strings.Contains(m.render(), "first line") {
+				t.Fatal("the top of Details should be visible before scrolling")
+			}
+			wheel(tea.MouseWheelDown, x, y)
+			if m.mode != browseMode || m.table.Cursor() != 0 || strings.Contains(m.render(), "first line") {
+				t.Fatal("wheel over Details should scroll the summary in place")
+			}
+			wheel(tea.MouseWheelUp, x, y)
+			if !strings.Contains(m.render(), "first line") {
+				t.Fatal("wheel up should return Details to the top")
+			}
+			wheel(tea.MouseWheelDown, x, y)
+			wheel(tea.MouseWheelDown, 2, 5)
+			if m.table.Cursor() == 0 || m.detailOffset != 0 {
+				t.Fatal("wheel over the list should move the selection and reset Details")
+			}
+			wheel(tea.MouseWheelUp, 2, 5)
+			if m.table.Cursor() != 0 {
+				t.Fatal("wheel up should move the list selection back")
+			}
+
+			m.showOutput("Help", strings.Repeat("line\n", 40))
+			m.resize(width, 24)
+			wheel(tea.MouseWheelDown, x, 4)
+			if m.mode != outputMode || m.output.AtTop() || m.table.Cursor() != 0 {
+				t.Fatal("wheel over expanded output should scroll it, including over a hidden list")
+			}
+
+			m.commandPane, m.running = true, true
+			m.resize(width, 24)
+			m.output.GotoBottom()
+			l = m.layout(len(m.footer()))
+			commandTop := 2 + l.listHeight
+			if !l.wide {
+				commandTop += l.detailHeight
+			}
+			wheel(tea.MouseWheelUp, 2, 5)
+			wheel(tea.MouseWheelUp, 2, commandTop+l.commandHeight)
+			if !m.output.AtBottom() || m.table.Cursor() != 0 {
+				t.Fatal("wheel over the list or status line should leave the running command alone")
+			}
+			wheel(tea.MouseWheelUp, 2, commandTop+2)
+			if !m.running || m.output.AtBottom() {
+				t.Fatal("wheel over a live command should scroll its output")
+			}
+			wheel(tea.MouseWheelDown, 2, commandTop+2)
+			if !m.output.AtBottom() {
+				t.Fatal("wheel down should return live output to the bottom")
+			}
+		})
+	}
+}

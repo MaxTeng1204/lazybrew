@@ -27,6 +27,8 @@ Use **Tab/Shift+Tab** or **←/→** to switch tabs and **↑/↓** to move thro
 
 Left-click a tab to switch pages, a list row to select it, or the Details pane to focus it for keyboard scrolling. Clicking the list returns to browsing and cancels any open input or confirmation. Clicks are ignored while a command runs.
 
+Scroll over the list to move the selection while browsing. Scroll over Details or the command pane to read more, including while a command is running.
+
 Press **Enter** to inspect a selection or open a Maintenance command. Use **/** to filter the current list on any tab, **Ctrl+F** to search the catalog, and **Ctrl+R** to reload. The footer separates common actions from navigation. Press **?** for all shortcuts available for the current selection and **q** to quit.
 
 For packages, use **i** to install, **u** to upgrade, **p** to pin or unpin, and **Del** to uninstall. Secondary shortcuts include **d** for dependencies, **D** for dependents, **R** to reinstall, and **L/X** to link or unlink formulae. **Del** also removes a selected tap. On a Mac keyboard, use **Fn+Delete** for **Del**.

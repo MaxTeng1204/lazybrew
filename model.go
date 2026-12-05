@@ -65,6 +65,7 @@ type model struct {
 	table          table.Model
 	input          textinput.Model
 	output         viewport.Model
+	detailOffset   int
 	mode           mode
 	inputKind      inputKind
 	previousFilter string
@@ -276,6 +277,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	footerRows := len(m.footer())
 	previousLayout := m.layout(footerRows)
+	previousPage := m.page
+	previousEntry, _ := m.selected()
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
@@ -330,11 +333,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.handleKey(msg)
 	case tea.MouseClickMsg:
 		cmd = m.handleClick(msg)
+	case tea.MouseWheelMsg:
+		m.handleWheel(msg, previousLayout)
 	default:
 		if m.mode == inputMode {
 			m.input, cmd = m.input.Update(msg)
 			m.applyFilter()
 		}
+	}
+	if current, _ := m.selected(); m.page != previousPage || current != previousEntry {
+		m.detailOffset = 0
 	}
 	if footerRows != len(m.footer()) || previousLayout != m.layout(len(m.footer())) {
 		m.resize(m.width, m.height)

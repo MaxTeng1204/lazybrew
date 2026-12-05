@@ -34,6 +34,7 @@ const helpText = `Navigate
   Home / End, gg / G    Jump to start or end
   Enter                Inspect a row or open a Maintenance command
   Left click           Switch tabs, select rows, or focus a pane
+  Mouse wheel          Scroll the list, details, or command output under the pointer
   /                    Filter the current list on any tab
   Ctrl+F               Search the Homebrew catalog from any tab
   Ctrl+R               Reload the current listing
@@ -86,6 +87,20 @@ func (m model) layout(footerRows int) layout {
 	}
 	list := (height + 1) / 2
 	return layout{width, width, list, height - list, commandHeight, false}
+}
+
+func (l layout) showsList(mode mode) bool {
+	return l.wide || mode == browseMode || l.commandHeight > 0
+}
+
+func (l layout) detailBounds(mode mode) (top, height int) {
+	if l.wide {
+		return 2, l.detailHeight
+	}
+	if !l.showsList(mode) {
+		return 2, l.listHeight + l.detailHeight
+	}
+	return 2 + l.listHeight, l.detailHeight
 }
 
 func (m *model) resize(width, height int) {
@@ -187,19 +202,13 @@ func (m model) render() string {
 	top := heading.Foreground(gold).Render(" BREWDECK ") + " Homebrew package manager"
 
 	var body string
-	if layout.wide || m.mode == browseMode || layout.commandHeight > 0 {
+	if layout.showsList(m.mode) {
 		listTitle, list := m.listView()
 		body = panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
 	}
-	detailHeight := layout.detailHeight
-	if !layout.wide && m.mode != browseMode && layout.commandHeight == 0 {
-		detailHeight += layout.listHeight
-	}
+	_, detailHeight := layout.detailBounds(m.mode)
 	if detailHeight > 0 {
-		detailTitle, detail := m.detailView(layout.right - 4)
-		if layout.commandHeight > 0 {
-			detailTitle, detail = m.summary(layout.right - 4)
-		}
+		detailTitle, detail := m.detailView(layout, detailHeight)
 		right := panel(detailTitle, detail, layout.right, detailHeight, m.mode != browseMode && layout.commandHeight == 0)
 		switch {
 		case layout.wide:
@@ -331,11 +340,15 @@ func (m model) listView() (string, string) {
 	}
 }
 
-func (m model) detailView(width int) (string, string) {
-	switch m.mode {
-	case outputMode, confirmMode:
-		return fmt.Sprintf("%s · %d%%", m.outputTitle, int(m.output.ScrollPercent()*100)), m.output.View()
-	case inputMode:
+func (m model) detailView(l layout, height int) (string, string) {
+	width := l.right - 4
+	switch {
+	case l.commandHeight > 0 || m.mode == browseMode:
+		title, body := m.summary(width)
+		lines := strings.Split(body, "\n")
+		offset := detailScrollOffset(m.detailOffset, len(lines), height)
+		return title, strings.Join(lines[offset:], "\n")
+	case m.mode == inputMode:
 		var title string
 		switch m.inputKind {
 		case filterInput:
@@ -347,7 +360,7 @@ func (m model) detailView(width int) (string, string) {
 		}
 		return title, m.input.View() + "\n" + lipgloss.Wrap(m.inputError, width, "")
 	default:
-		return m.summary(width)
+		return fmt.Sprintf("%s · %d%%", m.outputTitle, int(m.output.ScrollPercent()*100)), m.output.View()
 	}
 }
 
