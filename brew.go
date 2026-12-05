@@ -27,6 +27,35 @@ type entry struct {
 	name, kind, version, latest, status, description string
 	inventoryName                                    string
 	installed, pinned                                bool
+	details                                          *packageDetails
+}
+
+type packageDetails struct {
+	Desc, Homepage, License, Tap, Caveats string
+	Dependencies                          []string
+	BuildDependencies                     []string                         `json:"build_dependencies"`
+	DependsOn                             struct{ Formula, Cask []string } `json:"depends_on"`
+	unavailable                           bool
+}
+
+type brewInventory struct {
+	Formulae []struct {
+		packageDetails
+		Name      string
+		FullName  string `json:"full_name"`
+		Revision  int
+		Pinned    bool
+		Versions  struct{ Stable string }
+		Installed []struct{ Version string }
+	}
+	Casks []struct {
+		packageDetails
+		Token     string
+		FullToken string `json:"full_token"`
+		Version   string
+		Installed string
+		Pinned    bool
+	}
 }
 
 var (
@@ -106,25 +135,7 @@ func stderrError(stderr string) error {
 }
 
 func installedEntries(path string) ([]entry, error) {
-	var inventory struct {
-		Formulae []struct {
-			Name      string
-			FullName  string `json:"full_name"`
-			Desc      string
-			Revision  int
-			Pinned    bool
-			Versions  struct{ Stable string }
-			Installed []struct{ Version string }
-		}
-		Casks []struct {
-			Token     string
-			FullToken string `json:"full_token"`
-			Desc      string
-			Version   string
-			Installed string
-			Pinned    bool
-		}
-	}
+	var inventory brewInventory
 	err := readJSON(path, &inventory, "info", "--json=v2", "--installed")
 	var rows []entry
 	for _, f := range inventory.Formulae {
@@ -139,12 +150,8 @@ func installedEntries(path string) ([]entry, error) {
 		for _, installed := range f.Installed {
 			versions = append(versions, installed.Version)
 		}
-		latest := f.Versions.Stable
-		if latest != "" && f.Revision > 0 {
-			latest += "_" + strconv.Itoa(f.Revision)
-		}
-		rows = append(rows, entry{name: name, kind: formula, version: strings.Join(versions, ", "), latest: latest,
-			description: f.Desc, installed: true, pinned: f.Pinned})
+		rows = append(rows, entry{name: name, kind: formula, version: strings.Join(versions, ", "),
+			latest: formulaVersion(f.Versions.Stable, f.Revision), description: f.Desc, installed: true, pinned: f.Pinned, details: &f.packageDetails})
 	}
 	for _, c := range inventory.Casks {
 		name := c.FullToken
@@ -155,11 +162,35 @@ func installedEntries(path string) ([]entry, error) {
 			continue
 		}
 		rows = append(rows, entry{name: name, kind: cask, version: c.Installed, latest: c.Version,
-			description: c.Desc, installed: true, pinned: c.Pinned})
+			description: c.Desc, installed: true, pinned: c.Pinned, details: &c.packageDetails})
 	}
 	return rows, err
 }
 
+func formulaVersion(stable string, revision int) string {
+	if stable != "" && revision > 0 {
+		return stable + "_" + strconv.Itoa(revision)
+	}
+	return stable
+}
+
+func readPackageDetails(path string, row entry) (*packageDetails, string) {
+	if !validIdentifier(row.name, 1, 3) || (row.kind != formula && row.kind != cask) {
+		return &packageDetails{unavailable: true}, ""
+	}
+	var inventory brewInventory
+	if err := readJSON(path, &inventory, "info", "--json=v2", "--"+strings.ToLower(row.kind), "--", row.name); err == nil {
+		if row.kind == formula && len(inventory.Formulae) == 1 {
+			f := inventory.Formulae[0]
+			return &f.packageDetails, formulaVersion(f.Versions.Stable, f.Revision)
+		}
+		if row.kind == cask && len(inventory.Casks) == 1 {
+			c := inventory.Casks[0]
+			return &c.packageDetails, c.Version
+		}
+	}
+	return &packageDetails{unavailable: true}, ""
+}
 func outdatedEntries(path string) ([]entry, error) {
 	type outdated struct {
 		Name      string

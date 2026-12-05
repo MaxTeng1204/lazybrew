@@ -29,6 +29,8 @@ Left-click a tab to switch pages, a list row to select it, or the Details pane t
 
 Scroll over the list to move the pane while browsing. The selected row stays selected until it reaches the pane's edge; continued scrolling then moves the selection to keep it visible. Scroll over Details or the command pane to read more, including while a command is running.
 
+Package Details shows the project homepage, formula license, tap, dependencies, and Homebrew notes when available. Discover loads this information for the selected package after a short pause. A missing license means Homebrew supplied no license information for that package.
+
 Press **Enter** to inspect a selection or open a Maintenance command. Use **/** to filter the current list on any tab, **Ctrl+F** to search the catalog, and **Ctrl+R** to reload. The footer separates common actions from navigation. Press **?** for all shortcuts available for the current selection and **q** to quit.
 
 For packages, use **i** to install, **u** to upgrade, **p** to pin or unpin, and **Del** to uninstall. Secondary shortcuts include **d** for dependencies, **D** for dependents, **R** to reinstall, and **L/X** to link or unlink formulae. **Del** also removes a selected tap. On a Mac keyboard, use **Fn+Delete** for **Del**.

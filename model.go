@@ -5,6 +5,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/table"
 	"charm.land/bubbles/v2/textinput"
@@ -51,6 +52,15 @@ type pageLoaded struct {
 	err     error
 }
 
+type packageDetailsTick struct{}
+
+type packageDetailsLoaded struct {
+	row     entry
+	request uint64
+	details *packageDetails
+	latest  string
+}
+
 type commandFinished struct {
 	args []string
 	err  error
@@ -67,6 +77,7 @@ type model struct {
 	output         viewport.Model
 	listOffset     int
 	detailOffset   int
+	detailsPending bool
 	mode           mode
 	inputKind      inputKind
 	previousFilter string
@@ -231,7 +242,7 @@ func (m *model) syncTable(keepSelection bool) {
 				match.name = row.name
 				row = match
 			} else {
-				row.name, row.description = match.name, match.description
+				row.name, row.description, row.details = match.name, match.description, match.details
 			}
 		}
 		fields := strings.Join([]string{row.name, row.kind, row.version, row.latest, row.status, row.description}, " ")
@@ -255,6 +266,15 @@ func (m *model) keepSelectionVisible() {
 	m.listOffset = min(max(0, m.listOffset), max(0, len(m.visible)-height))
 	m.listOffset = min(m.listOffset, cursor)
 	m.listOffset = max(m.listOffset, cursor-height+1)
+}
+
+func (m model) needsPackageDetails(row entry) bool {
+	return m.page == discoverPage && (m.mode == browseMode || m.focusedDetails()) && !m.pages[discoverPage].loading &&
+		(row.kind == formula || row.kind == cask) && !row.installed && row.details == nil
+}
+
+func (m model) focusedDetails() bool {
+	return m.mode == outputMode && !m.commandPane && m.outputTitle == "Details"
 }
 
 func (m *model) showOutput(title, body string) {
@@ -298,6 +318,32 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			state.rows, state.err, state.loaded, state.loading = msg.rows, msg.err, true, false
 			if m.page == msg.page || (msg.page == installedPage && (m.page == discoverPage || m.page == outdatedPage)) {
 				m.syncTable(true)
+			}
+		}
+	case packageDetailsTick:
+		m.detailsPending = false
+		if row, ok := m.selected(); ok && m.needsPackageDetails(row) {
+			brew, request := m.brew, m.pages[discoverPage].request
+			m.detailsPending = true
+			cmd = func() tea.Msg {
+				details, latest := readPackageDetails(brew, row)
+				return packageDetailsLoaded{row, request, details, latest}
+			}
+		}
+	case packageDetailsLoaded:
+		m.detailsPending = false
+		state := &m.pages[discoverPage]
+		if state.request == msg.request {
+			if i := slices.IndexFunc(state.rows, func(row entry) bool { return sameEntry(row, msg.row) }); i >= 0 {
+				row := &state.rows[i]
+				row.details, row.description, row.latest = msg.details, plainOutput(msg.details.Desc), plainOutput(msg.latest)
+				if m.page == discoverPage {
+					m.syncTable(true)
+					if m.focusedDetails() {
+						_, body := m.summary(m.output.Width())
+						m.output.SetContent(body)
+					}
+				}
 			}
 		}
 	case commandStarted:
@@ -358,6 +404,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize(m.width, m.height)
 	}
 	m.keepSelectionVisible()
+	if row, ok := m.selected(); ok && !m.detailsPending && m.needsPackageDetails(row) {
+		m.detailsPending = true
+		cmd = tea.Batch(cmd, tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return packageDetailsTick{} }))
+	}
 	return m, cmd
 }
 

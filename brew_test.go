@@ -21,7 +21,7 @@ func TestHomebrewListings(t *testing.T) {
 	brew := fakeBrew(t, `
 case "$*" in
   'info --json=v2 --installed')
-    printf '%s\n' '{"formulae":[{"name":"git","full_name":"git","revision":2,"versions":{"stable":"2.55"},"installed":[{"version":"2.54"}],"pinned":true}],"casks":[{"token":"editor","full_token":"acme/tools/editor","installed":"1.0,12","version":"2.0,20"}]}';;
+    printf '%s\n' '{"formulae":[{"name":"git","full_name":"git","revision":2,"versions":{"stable":"2.55"},"installed":[{"version":"2.54"}],"pinned":true,"license":"GPL-2.0-only","tap":"homebrew/core","dependencies":["pcre2"],"build_dependencies":["gettext"],"caveats":"Restart the shell."}],"casks":[{"token":"editor","full_token":"acme/tools/editor","installed":"1.0,12","version":"2.0,20","homepage":"https://github.com/acme/editor","depends_on":{"formula":["git"],"cask":["runtime"]}}]}';;
   'outdated --json=v2')
     printf '%s\n' '{"formulae":[],"casks":[{"name":"editor","installed_versions":["1.0,12"],"current_version":"2.0,20"}]}';;
   'services list --json')
@@ -37,6 +37,10 @@ esac
 	if !found || outdated.name != "acme/tools/editor" || outdated.latest != "2.0,20" {
 		t.Fatalf("outdated cask should keep the installed tap identity: %+v", outdated)
 	}
+	_, summary := m.summary(80)
+	if !strings.Contains(summary, "https://github.com/acme/editor") || !strings.Contains(summary, "Dependencies  git, runtime") {
+		t.Fatalf("Outdated should show installed cask metadata:\n%s", summary)
+	}
 	m = updateModel(m, m.switchPage(servicesPage)())
 	service, found := m.selected()
 	if !found || service.status != "started" || !strings.Contains(service.description, "Last exit code  1") {
@@ -51,6 +55,50 @@ esac
 	git := m.visible[1]
 	if !git.pinned || git.latest != "2.55_2" || git.version != "2.54" {
 		t.Fatalf("formula pin or version data was lost: %+v", git)
+	}
+	m.table.SetCursor(1)
+	_, summary = m.summary(80)
+	for _, want := range []string{"License  GPL-2.0-only", "Tap  homebrew/core", "Dependencies  pcre2", "Build dependencies  gettext", "Restart the shell."} {
+		if !strings.Contains(summary, want) {
+			t.Errorf("formula details missing %q:\n%s", want, summary)
+		}
+	}
+}
+
+func TestDiscoverLoadsDetailsForSelectedPackage(t *testing.T) {
+	brew := fakeBrew(t, `
+case "$*" in
+  'info --json=v2 --formula -- acme/tools/new')
+    printf '%s\n' '{"formulae":[{"name":"new","desc":"A new tool","license":"MIT","versions":{"stable":"1.2"}}]}';;
+  *) exit 2;;
+esac
+`)
+	m := newModel(brew)
+	m.switchPage(discoverPage)
+	m.pages[discoverPage].query = "new"
+	updated, tick := m.Update(pageLoaded{page: discoverPage, rows: []entry{{name: "acme/tools/new", kind: formula}}})
+	m = updated.(model)
+	if tick == nil || !m.detailsPending {
+		t.Fatal("Discover should queue metadata for the selected package")
+	}
+	m = click(m, m.layout(len(m.footer())).left+2, 4)
+	updated, fetch := m.Update(tick())
+	m = updated.(model)
+	if fetch == nil {
+		t.Fatal("Discover should load metadata while Details is focused")
+	}
+	result := fetch()
+	m = updateModel(m, result)
+	for _, want := range []string{"A new tool", "License  MIT", "Available  1.2"} {
+		if !strings.Contains(m.output.GetContent(), want) {
+			t.Errorf("focused Details missing %q:\n%s", want, m.output.GetContent())
+		}
+	}
+	m.load(discoverPage)
+	m = updateModel(m, pageLoaded{page: discoverPage, request: m.pages[discoverPage].request, rows: []entry{{name: "acme/tools/new", kind: formula}}})
+	m = updateModel(m, result)
+	if row, _ := m.selected(); row.details != nil {
+		t.Fatal("a result from an earlier search must not populate the current selection")
 	}
 }
 
