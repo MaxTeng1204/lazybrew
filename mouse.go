@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -30,7 +29,7 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 	if layout.showsList(m.mode) && msg.X < layout.left && msg.Y >= 2 && msg.Y < 2+layout.listHeight {
 		row := -1
 		if msg.X >= 2 && msg.X < layout.left-2 && msg.Y >= 5 && msg.Y < 1+layout.listHeight {
-			row = m.clickedRow(msg.Y - 5)
+			row = m.listOffset + msg.Y - 5
 		}
 		var clicked entry
 		if row >= 0 && row < len(m.visible) {
@@ -40,12 +39,7 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		if clicked.name != "" {
 			row = slices.IndexFunc(m.visible, func(row entry) bool { return sameEntry(row, clicked) })
 			if row >= 0 {
-				delta := row - m.table.Cursor()
-				if delta < 0 {
-					m.table.MoveUp(-delta)
-				} else {
-					m.table.MoveDown(delta)
-				}
+				m.table.SetCursor(row)
 			}
 		}
 		return nil
@@ -86,28 +80,13 @@ func (m *model) handleWheel(msg tea.MouseWheelMsg, l layout) {
 		m.detailOffset = detailScrollOffset(offset+delta, lines, height)
 	case m.mode == browseMode && msg.X < l.left && msg.Y >= 2 && msg.Y < 2+l.listHeight && len(m.visible) > 0:
 		m.gPending = false
-		if delta < 0 {
-			m.table.MoveUp(-delta)
-		} else {
-			m.table.MoveDown(delta)
-		}
+		height := m.table.Height()
+		m.listOffset = min(max(0, m.listOffset+delta), max(0, len(m.visible)-height))
+		cursor := min(max(m.table.Cursor(), m.listOffset), m.listOffset+height-1)
+		m.table.SetCursor(cursor)
 	}
 }
 
 func detailScrollOffset(offset, lines, height int) int {
 	return min(max(0, offset), max(0, lines-(height-3)))
-}
-
-func (m model) clickedRow(y int) int {
-	// Bubbles does not expose the scroll offset; locate the cursor in a copy.
-	probe := m.table
-	styles := tableStyles()
-	styles.Selected = lipgloss.NewStyle().Transform(func(row string) string { return "\x00" + row })
-	probe.SetStyles(styles)
-	for i, line := range strings.Split(probe.View(), "\n")[1:] {
-		if strings.Contains(line, "\x00") {
-			return m.table.Cursor() + y - i
-		}
-	}
-	return -1
 }

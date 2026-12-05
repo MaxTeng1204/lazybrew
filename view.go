@@ -128,6 +128,7 @@ func (m *model) resize(width, height int) {
 	m.table.SetWidth(listWidth)
 	m.table.SetHeight(max(2, layout.listHeight-3))
 	m.table.SetCursor(m.table.Cursor())
+	m.keepSelectionVisible()
 	m.input.SetWidth(layout.right - 7)
 	detailHeight := layout.detailHeight
 	if !layout.wide {
@@ -324,7 +325,11 @@ func (m model) listView() (string, string) {
 	}
 	switch {
 	case len(m.visible) > 0:
-		return title, m.table.View()
+		view := m.table
+		end := min(len(m.visible), m.listOffset+m.table.Height())
+		view.SetRows(m.table.Rows()[m.listOffset:end])
+		view.SetCursor(m.table.Cursor() - m.listOffset)
+		return title, view.View()
 	case state.loading:
 		return title, "Loading…"
 	case state.err != nil:
