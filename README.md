@@ -23,7 +23,9 @@ Use `go install .` to install `brewdeck` in your Go binary directory. Add that d
 | **5 Taps** | See configured taps, inspect them, add an `owner/tap`, or remove a tap. |
 | **6 Maintenance** | Run diagnostics, show configuration, find missing dependencies, list leaf formulae, preview and run cleanup or autoremove, and export, check, or install a Brewfile. |
 
-Use **1–6** or **Tab** to switch tabs, **↑/↓** or **j/k** to move, and **a** for available actions. Press **Enter** to inspect a selection or choose a Maintenance command. Use **S** to search the catalog, **/** to filter the current list or search in Discover, **F** to filter search results, and **R** to reload. Press **?** for the full key map and **q** to quit.
+Use **h/l** to switch tabs and **j/k** to move through a list. Press **gg** to jump to the top, **G** to jump to the bottom, or **Ctrl+u/Ctrl+d** to move half a page. The footer shows direct shortcuts for your current tab and selection.
+
+Press **Enter** to inspect a selection or open a Maintenance command. Use **S** to search the catalog, **/** to filter the current list or search in Discover, **F** to filter search results, and **R** to reload. Press **?** for help and **q** to quit.
 
 Commands that change state show their arguments and wait for **y**. Homebrew runs them in the original terminal so its progress and prompts stay available. Press **Esc** to cancel. Services use the current user's launch agents. Upgrades follow Homebrew's default eligibility rules, including how Homebrew treats pinned packages and self-updating casks.
 

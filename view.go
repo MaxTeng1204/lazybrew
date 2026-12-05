@@ -26,35 +26,20 @@ var (
 
 const helpText = `Navigate
 
-  1–6, Tab, Shift+Tab   Switch tabs
-  ↑/k, ↓/j              Move
-  PgUp/PgDn, g/G        Page or jump in lists
-  Enter                 Inspect selection or run a tool
-  a                     Open available actions
-  R                     Reload the current listing
-  e                     Read a listing error
-  /                     Filter a list or search Discover
-  F                     Filter any list, including search results
-  S                     Search the Homebrew catalog
-  Esc                   Close the current view
-  q, Ctrl+C             Quit from the main view
+  h/l, 1–6, Tab        Switch tabs
+  j/k, ↑/↓             Move or scroll
+  Ctrl+u / Ctrl+d      Move half a page
+  gg / G               Jump to start or end
+  Enter                Inspect a row or open a Maintenance command
+  /                    Filter the list or search Discover
+  S                    Search the Homebrew catalog from any tab
+  F                    Filter the current list, including search results
+  R                    Reload the current listing
+  e                    Read a listing error
+  h, Esc, q            Leave command output
+  q, Ctrl+C            Quit from the main view
 
-Package actions
-
-  i   Install          u   Upgrade        d   Uninstall
-  r   Reinstall        p   Pin/unpin      D   Dependencies
-  w   Installed dependents (formulae)
-
-Service and tap actions
-
-  s   Start            x   Stop          r   Restart
-  n   Add tap          d   Remove tap
-
-Outdated and Maintenance
-
-  m   Update Homebrew and taps
-  U   Upgrade all       v   Preview upgrades
-
+The footer shows the shortcuts for the current tab and selection.
 Use y to confirm a command or Esc to cancel.`
 
 func tableStyles() table.Styles {
@@ -70,12 +55,15 @@ type layout struct {
 	wide                                  bool
 }
 
-func (m model) layout() layout {
-	height := max(minTerminalHeight, m.height) - 4
+func (m model) layout(footerRows int) layout {
+	height := max(minTerminalHeight, m.height) - 3 - footerRows
 	width := max(minTerminalWidth, m.width)
 	if width >= 76 {
 		left := width * 45 / 100
 		return layout{left, width - left, height, height, true}
+	}
+	if height < 9 {
+		return layout{width, width, height, 0, false}
 	}
 	list := (height + 1) / 2
 	return layout{width, width, list, height - list, false}
@@ -83,7 +71,7 @@ func (m model) layout() layout {
 
 func (m *model) resize(width, height int) {
 	m.width, m.height = width, height
-	layout := m.layout()
+	layout := m.layout(len(m.footer()))
 	listWidth := layout.left - 4
 	first := "Package"
 	second := "Type"
@@ -147,7 +135,8 @@ func (m model) render() string {
 		message := fmt.Sprintf("Resize to %d×%d · q quit", minTerminalWidth, minTerminalHeight)
 		return ansi.Truncate(message, m.width, "…")
 	}
-	layout := m.layout()
+	footer := m.footer()
+	layout := m.layout(len(footer))
 	top := heading.Foreground(gold).Render(" BREWDECK ") + " Homebrew package manager"
 	labels := pageNames
 	if m.width < 76 {
@@ -164,21 +153,26 @@ func (m model) render() string {
 		tabs = append(tabs, tab)
 	}
 
-	listTitle, list := m.listView()
+	var body string
+	if layout.wide || m.mode == browseMode {
+		listTitle, list := m.listView()
+		body = panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
+	}
 	detailHeight := layout.detailHeight
 	if !layout.wide && m.mode != browseMode {
 		detailHeight += layout.listHeight
 	}
-	detailTitle, detail := m.detailView(layout.right-4, detailHeight-3)
-	right := panel(detailTitle, detail, layout.right, detailHeight, m.mode != browseMode)
-	left := panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
-
-	body := right
-	switch {
-	case layout.wide:
-		body = lipgloss.JoinHorizontal(lipgloss.Top, left, right)
-	case m.mode == browseMode:
-		body = left + "\n" + right
+	if detailHeight > 0 {
+		detailTitle, detail := m.detailView(layout.right - 4)
+		right := panel(detailTitle, detail, layout.right, detailHeight, m.mode != browseMode)
+		switch {
+		case layout.wide:
+			body = lipgloss.JoinHorizontal(lipgloss.Top, body, right)
+		case body == "":
+			body = right
+		default:
+			body += "\n" + right
+		}
 	}
 
 	notice := m.notice
@@ -187,21 +181,59 @@ func (m model) render() string {
 	} else if m.pages[m.page].loading {
 		notice = "Loading " + strings.ToLower(pageNames[m.page]) + "…  " + notice
 	}
-	keys := "a actions  S search  R reload  ? help  q quit"
-	if m.width < 48 {
-		keys = "a actions  S search  ? help  q quit"
-	}
+	screen := []string{top, strings.Join(tabs, ""), body, " " + ansi.Truncate(notice, m.width-1, "…")}
+	return strings.Join(append(screen, footer...), "\n")
+}
+
+func (m model) footer() []string {
+	var keys []shortcut
 	switch m.mode {
 	case inputMode:
-		keys = "Enter apply  Esc cancel"
-	case actionMode:
-		keys = "↑/↓ select  Enter choose  Esc back"
+		keys = []shortcut{{"Enter", "apply"}, {"Esc", "cancel"}}
 	case confirmMode:
-		keys = "y run  n/Esc cancel  ↑/↓ scroll"
+		keys = []shortcut{{"y", "run"}, {"n/Esc", "cancel"}, {"j/k", "scroll"}, {"gg/G", "ends"}}
 	case outputMode:
-		keys = "↑/↓ scroll  PgUp/PgDn page  Esc back"
+		keys = []shortcut{{"j/k", "scroll"}, {"Ctrl+u/d", "page"}, {"gg/G", "ends"}, {"h/Esc", "back"}}
+	default:
+		for _, action := range m.actions() {
+			keys = append(keys, action.shortcut)
+		}
+		keys = append(keys, shortcut{"h/l", "tabs"}, shortcut{"j/k", "move"}, shortcut{"gg/G", "ends"},
+			shortcut{"Ctrl+u/d", "page"})
+		if m.page == discoverPage {
+			keys = append(keys, shortcut{"/", "search"}, shortcut{"F", "filter"})
+		} else {
+			keys = append(keys, shortcut{"/", "filter"}, shortcut{"S", "search"})
+		}
+		if m.page != maintenancePage {
+			keys = append(keys, shortcut{"R", "reload"})
+		}
+		if m.pages[m.page].err != nil {
+			keys = append(keys, shortcut{"e", "error"})
+		}
+		keys = append(keys, shortcut{"?", "help"}, shortcut{"q", "quit"})
 	}
-	return strings.Join([]string{top, strings.Join(tabs, ""), body, " " + ansi.Truncate(notice, m.width-1, "…"), " " + hi.Render(ansi.Truncate(keys, m.width-1, "…"))}, "\n")
+
+	width := max(minTerminalWidth, m.width)
+	var lines []string
+	line, used := " ", 1
+	for _, binding := range keys {
+		if binding.key == "enter" {
+			binding.key = "Enter"
+		}
+		size := len(binding.key) + 1 + len(binding.hint)
+		switch {
+		case used+2+size > width && used > 1:
+			lines = append(lines, line)
+			line, used = " ", 1
+		case used > 1:
+			line += "  "
+			used += 2
+		}
+		line += hi.Render(binding.key) + " " + binding.hint
+		used += size
+	}
+	return append(lines, line)
 }
 
 func panel(title, body string, width, height int, active bool) string {
@@ -235,7 +267,7 @@ func (m model) listView() (string, string) {
 	case state.err != nil:
 		return title, "Press e for error details."
 	case m.page == discoverPage && state.query == "":
-		return title, "Press / to search."
+		return title, "Search the Homebrew catalog."
 	case state.filter != "":
 		return title, "No rows match the filter."
 	case m.page == outdatedPage:
@@ -245,7 +277,7 @@ func (m model) listView() (string, string) {
 	}
 }
 
-func (m model) detailView(width, height int) (string, string) {
+func (m model) detailView(width int) (string, string) {
 	switch m.mode {
 	case outputMode, confirmMode:
 		return fmt.Sprintf("%s · %d%%", m.outputTitle, int(m.output.ScrollPercent()*100)), m.output.View()
@@ -260,21 +292,6 @@ func (m model) detailView(width, height int) (string, string) {
 			title = m.pending.label
 		}
 		return title, m.input.View() + "\n" + lipgloss.Wrap(m.inputError, width, "")
-	case actionMode:
-		start := max(0, m.menuCursor-height+1)
-		var lines []string
-		for i := start; i < min(len(m.menu), start+height); i++ {
-			a := m.menu[i]
-			label := "  " + a.label
-			if a.key != "" {
-				label += "  [" + a.key + "]"
-			}
-			if i == m.menuCursor {
-				label = selected.Render("› " + label[2:])
-			}
-			lines = append(lines, label)
-		}
-		return fmt.Sprintf("Actions · %d/%d", m.menuCursor+1, len(m.menu)), strings.Join(lines, "\n")
 	default:
 		return m.summary(width)
 	}
@@ -283,16 +300,7 @@ func (m model) detailView(width, height int) (string, string) {
 func (m model) summary(width int) (string, string) {
 	row, ok := m.selected()
 	if !ok {
-		switch m.page {
-		case discoverPage:
-			return "Discover", lipgloss.Wrap("Search for a formula or cask with /. Use a to install by name.", width, "")
-		case tapsPage:
-			return "Taps", "Press n to add a tap."
-		case outdatedPage:
-			return "Updates", lipgloss.Wrap("Press a for Homebrew update and upgrade commands.", width, "")
-		default:
-			return "Details", ""
-		}
+		return "Details", ""
 	}
 	lines := []string{heading.Render(row.name)}
 	if row.kind != "" {
@@ -316,13 +324,8 @@ func (m model) summary(width int) (string, string) {
 	if row.description != "" {
 		lines = append(lines, row.description)
 	}
-	lines = append(lines, "")
-	if m.page == maintenancePage {
-		lines = append(lines, "Enter choose command")
-	} else if m.page == outdatedPage && row.kind == cask && !m.installedInventoryReady() {
-		lines = append(lines, "R reload installed inventory to enable cask actions.")
-	} else {
-		lines = append(lines, "Enter details  ·  a actions")
+	if m.page == outdatedPage && row.kind == cask && !m.installedInventoryReady() {
+		lines = append(lines, "", "Reload the installed inventory to manage this cask.")
 	}
 	return "Details", lipgloss.Wrap(strings.Join(lines, "\n"), width, "")
 }
