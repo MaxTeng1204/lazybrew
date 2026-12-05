@@ -41,6 +41,7 @@ const helpText = `Navigate
   /                    Filter the current list on any tab
   Ctrl+F               Search the Homebrew catalog from any tab
   Ctrl+R               Reload the current listing
+  ?                    Open or close keyboard help
   e                    Read a listing error
   Esc, h, q            Leave command output
   q, Ctrl+C            Quit from the main view
@@ -57,6 +58,10 @@ func (m model) keyboardHelp() string {
 		lines = append(lines, fmt.Sprintf("  %-20s %s", a.keyLabel(), a.label))
 	}
 	return strings.Join(lines, "\n") + "\n\n" + helpText
+}
+
+func (m model) helpSize() (width, height int) {
+	return min(80, max(minTerminalWidth, m.width)-4), min(32, max(minTerminalHeight, m.height)-2)
 }
 
 func tableStyles() table.Styles {
@@ -76,7 +81,7 @@ type layout struct {
 func (m model) layout(footerRows int) layout {
 	height := max(minTerminalHeight, m.height) - 3 - footerRows
 	width := max(minTerminalWidth, m.width)
-	showList := m.mode == browseMode || m.mode == confirmMode || m.commandFocused()
+	showList := m.mode == browseMode || m.mode == helpMode || m.mode == confirmMode || m.commandFocused()
 	l := layout{left: width, right: width, detailHeight: height}
 	// Three stacked panes need space for borders, titles, and content.
 	if width >= 76 || (showList && height < 13) {
@@ -133,6 +138,11 @@ func (m *model) resize(width, height int) {
 		outputHeight = layout.commandHeight
 	}
 	m.output.SetHeight(outputHeight - 3)
+	if m.mode == helpMode {
+		width, height := m.helpSize()
+		m.output.SetWidth(width - 4)
+		m.output.SetHeight(height - 5)
+	}
 	m.logView.SetWidth(layout.right - 4)
 	m.logView.SetHeight(layout.commandHeight - 3)
 	if m.command != nil {
@@ -192,6 +202,17 @@ func (m model) render() string {
 	if !m.fitsTerminal() {
 		message := fmt.Sprintf("Resize to %d×%d · q quit", minTerminalWidth, minTerminalHeight)
 		return ansi.Truncate(message, m.width, "…")
+	}
+	if m.mode == helpMode {
+		background := m
+		background.mode = browseMode
+		width, height := m.helpSize()
+		title := fmt.Sprintf("Keybindings · %s · %d%%", pageNames[m.page], int(m.output.ScrollPercent()*100))
+		popup := panel(title, m.output.View()+"\n\n"+hi.Render("↑/↓")+" scroll · "+hi.Render("Esc/q/?")+" close", width, height, true)
+		return lipgloss.NewCompositor(
+			lipgloss.NewLayer(background.render()),
+			lipgloss.NewLayer(popup).X((m.width-width)/2).Y((m.height-height)/2).Z(1),
+		).Render()
 	}
 	footer := m.footer()
 	layout := m.layout(len(footer))
