@@ -1,50 +1,32 @@
 # Brewdeck
 
-Brewdeck is a keyboard-driven terminal UI for Homebrew on macOS, with a lazygit-inspired list and details layout. It uses Go, Bubble Tea, Bubbles, and Lip Gloss.
+Find packages, check licenses, and run Homebrew from one macOS terminal view.
 
-## Run
-
-Install Homebrew and Go 1.26 or newer. Make sure `brew` is on your `PATH` and your terminal is at least 44 columns by 14 rows. Run the app from a checkout of this repository.
+## Run it
 
 ```sh
 go run .
 ```
 
-Use `go install .` to install `brewdeck` in your Go binary directory. Add that directory to your `PATH` to run `brewdeck` from any directory. Go uses `GOBIN` when set and the `bin` directory of the first `GOPATH` entry otherwise.
+Run from the repo checkout with Go 1.26+, `brew` on your `PATH`, and a 44×14 or larger terminal. For a permanent install, run `go install .` and add Go’s bin directory to your `PATH`.
 
-## Manage Homebrew
+## Try it
 
-| Tab | What you can do |
-| --- | --- |
-| **1 Installed** | Browse formulae and casks, inspect versions and dependencies, upgrade, reinstall, uninstall, pin, unpin, and link or unlink formulae. |
-| **2 Outdated** | Review installed and available versions, update Homebrew and taps, preview upgrades, and upgrade individual packages or all eligible packages. |
-| **3 Discover** | Search formulae and casks by name or `/regex/`. Inspect and install a result, or enter a package name directly, including `owner/tap/name`. |
-| **4 Services** | Inspect status and start, stop, restart, or run Homebrew services in your user session. |
-| **5 Taps** | See configured taps, inspect them, add an `owner/tap`, or remove a tap. |
-| **6 Maintenance** | Run diagnostics, show configuration, find missing dependencies, list leaf formulae, preview and run cleanup or autoremove, and export, check, or install a Brewfile. |
+1. **Find a package.** Press **Ctrl+F** to search Homebrew, or **/** to filter the current list.
+2. **Check Details.** Select a row with **↑/↓**. See its version, homepage, license, and dependencies when available. Press **Enter** for Homebrew’s full info.
+3. **Run an action.** Press **i** to install or **u** to upgrade. Review the command, then press **y** to confirm or **Esc** to cancel.
 
-Use **Tab/Shift+Tab** or **←/→** to switch tabs and **↑/↓** to move through a list. Use **1–6** to jump directly to a tab, **Home/End** to jump to the first or last row, and **PgUp/PgDn** to move a page. Vim shortcuts **h/l**, **j/k**, **gg/G**, and **Ctrl+u/Ctrl+d** also work.
+Use **Tab** to move between Installed, Outdated, Discover, Services, Taps, and Maintenance. Press **?** for shortcuts and **q** to quit.
 
-Left-click a tab to switch pages, a list row to select it, or the Details pane to focus it for keyboard scrolling. Clicking the list returns to browsing and cancels any open input or confirmation. Clicks are ignored while a command runs.
+**The command log stays below Details.** Press **o** to focus it, scroll with **PgUp/PgDn**, and press **Esc** to return to browsing. Use **Ctrl+C** to interrupt a running command.
 
-Scroll over the list to move the pane while browsing. The selected row stays selected until it reaches the pane's edge; continued scrolling then moves the selection to keep it visible. Scroll over Details or the command pane to read more, including while a command is running.
-
-Package Details shows the project homepage, formula license, tap, dependencies, and Homebrew notes when available. Discover loads this information for the selected package after a short pause. A missing license means Homebrew supplied no license information for that package.
-
-Press **Enter** to inspect a selection or open a Maintenance command. Use **/** to filter the current list on any tab, **Ctrl+F** to search the catalog, and **Ctrl+R** to reload. The footer separates common actions from navigation. Press **?** for all shortcuts available for the current selection and **q** to quit.
-
-For packages, use **i** to install, **u** to upgrade, **p** to pin or unpin, and **Del** to uninstall. Secondary shortcuts include **d** for dependencies, **D** for dependents, **R** to reinstall, and **L/X** to link or unlink formulae. **Del** also removes a selected tap. On a Mac keyboard, use **Fn+Delete** for **Del**.
-
-Details and the command log share the available height. The log stays visible while browsing and keeps the latest command's output. Press **o** or click the log to focus it, and press **Esc** to return to browsing. Commands that change state show a preview in the log and wait for **y**, and **Esc** cancels confirmation. Type responses to prompts and press **Enter** to send them. **Ctrl+C** interrupts the command, and **PgUp/PgDn** or **Home/End** scroll the output. The log retains the latest 256 KiB of output. Services use the current user's launch agents. Upgrades follow Homebrew's default eligibility rules, including how Homebrew treats pinned packages and self-updating casks.
-
-Brewfile actions accept a relative or absolute file path. The default is `Brewfile` in the working directory. Export fails if the destination already exists. Check and install execute the Brewfile as Ruby, so use a file you trust.
+Maintenance can export, check, or install a Brewfile. Homebrew executes Brewfiles as Ruby, so use files you trust.
 
 ## Develop
 
 ```sh
-go test ./...
+go test -race ./...
 go vet ./...
-go build .
 ```
 
-Tests use a fake `brew` executable. CI verifies the code and builds binaries for Apple Silicon and Intel. Use branches such as `feat/package-search` and Conventional Commits such as `feat: add package search`.
+See [AGENTS.md](AGENTS.md) for repo conventions and macOS build commands.
