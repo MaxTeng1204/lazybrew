@@ -41,7 +41,10 @@ const helpText = `Navigate
   q, Ctrl+C            Quit from the main view
 
 The footer shows common actions; this help includes every action for the selection.
-Use y to confirm a command or Esc to cancel.`
+Use y to confirm a command or Esc to cancel.
+Commands run in the bottom pane. Type responses and press Enter to send them.
+While running, Ctrl+C interrupts and PgUp/PgDn or Home/End scroll the output.
+Esc closes the pane after completion.`
 
 func (m model) keyboardHelp() string {
 	lines := []string{pageNames[m.page] + " actions", ""}
@@ -61,21 +64,27 @@ func tableStyles() table.Styles {
 
 type layout struct {
 	left, right, listHeight, detailHeight int
+	commandHeight                         int
 	wide                                  bool
 }
 
 func (m model) layout(footerRows int) layout {
 	height := max(minTerminalHeight, m.height) - 3 - footerRows
 	width := max(minTerminalWidth, m.width)
+	commandHeight := 0
+	if m.commandPane && (m.mode == outputMode || m.mode == confirmMode) {
+		commandHeight = min(8, max(5, height/3))
+		height -= commandHeight
+	}
 	if width >= 76 {
 		left := width * 45 / 100
-		return layout{left, width - left, height, height, true}
+		return layout{left, width - left, height, height, commandHeight, true}
 	}
 	if height < 9 {
-		return layout{width, width, height, 0, false}
+		return layout{width, width, height, 0, commandHeight, false}
 	}
 	list := (height + 1) / 2
-	return layout{width, width, list, height - list, false}
+	return layout{width, width, list, height - list, commandHeight, false}
 }
 
 func (m *model) resize(width, height int) {
@@ -110,6 +119,15 @@ func (m *model) resize(width, height int) {
 	}
 	m.output.SetWidth(layout.right - 4)
 	m.output.SetHeight(detailHeight - 3)
+	if layout.commandHeight > 0 {
+		m.output.SetWidth(max(minTerminalWidth, width) - 4)
+		m.output.SetHeight(layout.commandHeight - 3)
+	}
+	if m.command != nil {
+		if err := m.command.resize(m.output.Width(), m.output.Height()); err != nil {
+			m.notice = plainOutput(fmt.Sprintf("Could not resize command terminal: %v", err))
+		}
+	}
 }
 
 func (m model) tableRow(row entry) table.Row {
@@ -163,17 +181,20 @@ func (m model) render() string {
 	}
 
 	var body string
-	if layout.wide || m.mode == browseMode {
+	if layout.wide || m.mode == browseMode || layout.commandHeight > 0 {
 		listTitle, list := m.listView()
 		body = panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
 	}
 	detailHeight := layout.detailHeight
-	if !layout.wide && m.mode != browseMode {
+	if !layout.wide && m.mode != browseMode && layout.commandHeight == 0 {
 		detailHeight += layout.listHeight
 	}
 	if detailHeight > 0 {
 		detailTitle, detail := m.detailView(layout.right - 4)
-		right := panel(detailTitle, detail, layout.right, detailHeight, m.mode != browseMode)
+		if layout.commandHeight > 0 {
+			detailTitle, detail = m.summary(layout.right - 4)
+		}
+		right := panel(detailTitle, detail, layout.right, detailHeight, m.mode != browseMode && layout.commandHeight == 0)
 		switch {
 		case layout.wide:
 			body = lipgloss.JoinHorizontal(lipgloss.Top, body, right)
@@ -182,6 +203,13 @@ func (m model) render() string {
 		default:
 			body += "\n" + right
 		}
+	}
+	if layout.commandHeight > 0 {
+		title := "Command · " + m.outputTitle
+		if m.running {
+			title += " · Running"
+		}
+		body += "\n" + panel(title, m.output.View(), m.width, layout.commandHeight, true)
 	}
 
 	notice := m.notice
@@ -203,7 +231,11 @@ func (m model) footer() []string {
 	case confirmMode:
 		keys = []shortcut{{"y", "run"}, {"n/Esc", "cancel"}, {"↑/↓", "scroll"}}
 	case outputMode:
-		keys = []shortcut{{"↑/↓", "scroll"}, {"PgUp/Dn", "page"}, {"Esc", "back"}}
+		if m.running {
+			keys = []shortcut{{"Enter", "send"}, {"Ctrl+C", "stop"}, {"PgUp/Dn", "scroll"}}
+		} else {
+			keys = []shortcut{{"↑/↓", "scroll"}, {"PgUp/Dn", "page"}, {"Esc", "back"}}
+		}
 	default:
 		for _, action := range m.actions() {
 			if m.page == maintenancePage && action.key != "enter" {
