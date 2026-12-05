@@ -36,6 +36,7 @@ const helpText = `Navigate
   Enter                Inspect a row or open a Maintenance command
   Left click           Switch tabs, select rows, or focus a pane
   Mouse wheel          Scroll the list, details, or command output under the pointer
+  o                    Focus the command log
   /                    Filter the current list on any tab
   Ctrl+F               Search the Homebrew catalog from any tab
   Ctrl+R               Reload the current listing
@@ -47,7 +48,7 @@ The footer shows common actions; this help includes every action for the selecti
 Use y to confirm a command or Esc to cancel.
 Commands run below Details. Type responses and press Enter to send them.
 While running, Ctrl+C interrupts and PgUp/PgDn or Home/End scroll the output.
-Esc closes the pane after completion.`
+Esc returns to browsing after completion.`
 
 func (m model) keyboardHelp() string {
 	lines := []string{pageNames[m.page] + " actions", ""}
@@ -74,43 +75,28 @@ type layout struct {
 func (m model) layout(footerRows int) layout {
 	height := max(minTerminalHeight, m.height) - 3 - footerRows
 	width := max(minTerminalWidth, m.width)
-	command := m.commandPane && (m.mode == outputMode || m.mode == confirmMode)
-	l := layout{left: width, right: width, listHeight: height}
-	if width >= 76 {
+	showList := m.mode == browseMode || m.mode == confirmMode || m.commandFocused()
+	l := layout{left: width, right: width, detailHeight: height}
+	// Three stacked panes need space for borders, titles, and content.
+	if width >= 76 || (showList && height < 13) {
 		l.wide = true
-		l.left = width * 45 / 100
+		l.left = max(22, width*45/100)
 		l.right = width - l.left
-		l.detailHeight = height
-	} else if command {
+		l.listHeight = height
+	} else if showList {
 		l.listHeight = max(5, (height+1)/3)
-		l.detailHeight = height - l.listHeight
-	} else if height >= 9 {
-		l.listHeight = (height + 1) / 2
-		l.detailHeight = height - l.listHeight
+		l.detailHeight -= l.listHeight
 	}
-	if command {
-		l.commandHeight = l.detailHeight / 2
-		if l.detailHeight < 8 {
-			// Each pane needs four rows to display a title and one line of content.
-			l.commandHeight = l.detailHeight
-		}
-		l.detailHeight -= l.commandHeight
-	}
+	l.commandHeight = l.detailHeight / 2
+	l.detailHeight -= l.commandHeight
 	return l
 }
 
-func (l layout) showsList(mode mode) bool {
-	return l.wide || mode == browseMode || l.commandHeight > 0
-}
-
-func (l layout) detailBounds(mode mode) (top, height int) {
+func (l layout) detailTop() int {
 	if l.wide {
-		return 2, l.detailHeight
+		return 2
 	}
-	if !l.showsList(mode) {
-		return 2, l.listHeight + l.detailHeight
-	}
-	return 2 + l.listHeight, l.detailHeight
+	return 2 + l.listHeight
 }
 
 func (m *model) resize(width, height int) {
@@ -128,7 +114,7 @@ func (m *model) resize(width, height int) {
 		first, second = "Command", ""
 	}
 	var columns []table.Column
-	if second == "" {
+	if second == "" || listWidth < 24 {
 		columns = []table.Column{{Title: first, Width: listWidth}}
 	} else {
 		secondWidth := 10
@@ -140,14 +126,16 @@ func (m *model) resize(width, height int) {
 	m.table.SetCursor(m.table.Cursor())
 	m.keepSelectionVisible()
 	m.input.SetWidth(layout.right - 7)
-	_, outputHeight := layout.detailBounds(outputMode)
+	outputHeight := layout.detailHeight
 	m.output.SetWidth(layout.right - 4)
-	if layout.commandHeight > 0 {
+	if m.mode == confirmMode {
 		outputHeight = layout.commandHeight
 	}
 	m.output.SetHeight(outputHeight - 3)
+	m.logView.SetWidth(layout.right - 4)
+	m.logView.SetHeight(layout.commandHeight - 3)
 	if m.command != nil {
-		if err := m.command.resize(m.output.Width(), m.output.Height()); err != nil {
+		if err := m.command.resize(m.logView.Width(), m.logView.Height()); err != nil {
 			m.notice = plainOutput(fmt.Sprintf("Could not resize command terminal: %v", err))
 		}
 	}
@@ -208,36 +196,31 @@ func (m model) render() string {
 	layout := m.layout(len(footer))
 	top := heading.Foreground(gold).Render(" BREWDECK ") + " Homebrew package manager"
 
-	var body string
-	if layout.showsList(m.mode) {
-		listTitle, list := m.listView()
-		body = panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
-	}
-	_, detailHeight := layout.detailBounds(m.mode)
-	var right string
-	if detailHeight > 0 {
-		detailTitle, detail := m.detailView(layout, detailHeight)
-		right = panel(detailTitle, detail, layout.right, detailHeight, m.mode != browseMode && layout.commandHeight == 0)
-	}
-	if layout.commandHeight > 0 {
-		title := "Command · " + m.outputTitle
-		if m.running {
-			title += " · Running"
-		}
-		command := panel(title, m.output.View(), layout.right, layout.commandHeight, true)
-		if right != "" {
-			right += "\n"
-		}
-		right += command
-	}
+	detailTitle, detail := m.detailView(layout, layout.detailHeight)
+	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused()
+	right := panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused)
+	title, log := "Command log", "No commands run yet."
 	switch {
-	case right == "":
-	case layout.wide:
-		body = lipgloss.JoinHorizontal(lipgloss.Top, body, right)
-	case body == "":
-		body = right
-	default:
-		body += "\n" + right
+	case m.mode == confirmMode:
+		title += " · " + m.outputTitle
+		log = m.output.View()
+	case m.logTitle != "":
+		title += " · " + m.logTitle
+		log = m.logView.View()
+	}
+	if m.running {
+		title += " · Running"
+	}
+	log = panel(title, log, layout.right, layout.commandHeight, m.mode == confirmMode || m.commandFocused())
+	body := right + "\n" + log
+	if layout.listHeight > 0 {
+		listTitle, list := m.listView()
+		left := panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
+		if layout.wide {
+			body = lipgloss.JoinHorizontal(lipgloss.Top, left, body)
+		} else {
+			body = left + "\n" + body
+		}
 	}
 
 	notice := m.notice
@@ -323,8 +306,9 @@ func panel(title, body string, width, height int, active bool) string {
 		lines[i] = ansi.Truncate(line, width-4, "…")
 	}
 	lines = lines[:min(len(lines), height-3)]
+	content := strings.Join(append([]string{heading}, lines...), "\n")
 	return lipgloss.NewStyle().Width(width).Height(height).Padding(0, 1).
-		Border(lipgloss.RoundedBorder()).BorderForeground(color).Render(heading + "\n" + strings.Join(lines, "\n"))
+		Border(lipgloss.RoundedBorder()).BorderForeground(color).Render(content)
 }
 
 func (m model) listView() (string, string) {
@@ -360,7 +344,7 @@ func (m model) listView() (string, string) {
 func (m model) detailView(l layout, height int) (string, string) {
 	width := l.right - 4
 	switch {
-	case l.commandHeight > 0 || m.mode == browseMode:
+	case m.mode == browseMode || m.mode == confirmMode || m.commandFocused():
 		title, body := m.summary(width)
 		lines := strings.Split(body, "\n")
 		offset := detailScrollOffset(m.detailOffset, len(lines), height)
