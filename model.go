@@ -40,7 +40,6 @@ type mode int
 const (
 	browseMode mode = iota
 	inputMode
-	actionMode
 	confirmMode
 	outputMode
 )
@@ -76,8 +75,7 @@ type model struct {
 	previousFilter          string
 	inputError              string
 	pending                 action
-	menu                    []action
-	menuCursor              int
+	gPending                bool
 	outputTitle             string
 	outputRequest, sequence uint64
 	notice                  string
@@ -90,6 +88,8 @@ func newModel(brew string) model {
 		table: table.New(table.WithFocused(true), table.WithStyles(tableStyles())),
 		input: textinput.New(), output: viewport.New(),
 	}
+	m.table.KeyMap.HalfPageUp.SetKeys("ctrl+u")
+	m.table.KeyMap.HalfPageDown.SetKeys("ctrl+d")
 	m.output.SoftWrap = true
 	m.input.CharLimit = 1024
 	m.input.Prompt = "› "
@@ -157,8 +157,8 @@ func (m *model) load(p page) tea.Cmd {
 func (m *model) switchPage(p page) tea.Cmd {
 	if m.page != p {
 		m.page, m.mode = p, browseMode
-		m.resize(m.width, m.height)
 		m.syncTable(false)
+		m.resize(m.width, m.height)
 	}
 	state := m.pages[p]
 	if !state.loading && !state.loaded {
@@ -291,6 +291,7 @@ func (m *model) runConfirmed() tea.Cmd {
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
+	footerRows := len(m.footer())
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
@@ -322,6 +323,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.applyFilter()
 		}
 	}
+	if footerRows != len(m.footer()) {
+		m.resize(m.width, m.height)
+	}
 	return m, cmd
 }
 
@@ -336,6 +340,19 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if !m.fitsTerminal() {
 		return nil
 	}
+	if key == "g" && m.mode != inputMode {
+		if m.gPending {
+			if m.mode == browseMode {
+				m.table.GotoTop()
+			} else {
+				m.output.GotoTop()
+			}
+		}
+		m.gPending = !m.gPending
+		return nil
+	}
+	m.gPending = false
+
 	switch m.mode {
 	case inputMode:
 		switch key {
@@ -353,32 +370,26 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.applyFilter()
 			return cmd
 		}
-	case actionMode:
-		switch key {
-		case "esc", "q":
-			m.mode = browseMode
-		case "up", "k":
-			m.menuCursor = max(0, m.menuCursor-1)
-		case "down", "j":
-			m.menuCursor = min(len(m.menu)-1, m.menuCursor+1)
-		case "enter":
-			return m.choose(m.menu[m.menuCursor])
-		}
 	case confirmMode:
 		switch key {
 		case "y", "Y":
 			return m.runConfirmed()
 		case "esc", "n", "q":
 			m.mode = browseMode
+		case "G":
+			m.output.GotoBottom()
 		default:
 			var cmd tea.Cmd
 			m.output, cmd = m.output.Update(msg)
 			return cmd
 		}
 	case outputMode:
-		if key == "esc" || key == "q" {
+		switch key {
+		case "esc", "h", "q":
 			m.mode = browseMode
-		} else {
+		case "G":
+			m.output.GotoBottom()
+		default:
 			var cmd tea.Cmd
 			m.output, cmd = m.output.Update(msg)
 			return cmd
@@ -402,11 +413,11 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.switchPage(page(key[0] - '1'))
 	}
 	switch key {
-	case "q", "esc":
+	case "q":
 		return tea.Quit
-	case "tab", "right":
+	case "l", "tab", "right":
 		return m.switchPage((m.page + 1) % pageCount)
-	case "shift+tab", "left":
+	case "h", "shift+tab", "left":
 		return m.switchPage((m.page + pageCount - 1) % pageCount)
 	case "?":
 		m.showOutput("Keyboard help", helpText)
@@ -425,22 +436,8 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 		if err := m.pages[m.page].err; err != nil {
 			m.showOutput("Homebrew read failed", err.Error())
 		}
-	case "a":
-		if actions := m.actions(); len(actions) > 0 {
-			m.mode, m.menu, m.menuCursor = actionMode, actions, 0
-		}
 	default:
 		actions := m.actions()
-		if m.page == maintenancePage {
-			if key == "enter" && len(actions) == 1 {
-				return m.choose(actions[0])
-			}
-			for _, a := range maintenanceActions[:3] {
-				if a.key == key {
-					return m.choose(a)
-				}
-			}
-		}
 		for _, a := range actions {
 			if a.key == key {
 				return m.choose(a)

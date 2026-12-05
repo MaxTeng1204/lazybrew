@@ -18,19 +18,26 @@ const (
 	fileInput
 )
 
+type shortcut struct {
+	key, hint string
+}
+
 type action struct {
-	key, label string
-	args       []string
-	confirm    bool
-	input      inputKind
+	shortcut
+	label   string
+	args    []string
+	confirm bool
+	input   inputKind
 }
 
-func inspect(key, label string, args ...string) action {
-	return action{key: key, label: label, args: args}
+func inspect(key, hint, label string, args ...string) action {
+	return action{shortcut: shortcut{key, hint}, label: label, args: args}
 }
 
-func change(key, label string, args ...string) action {
-	return action{key: key, label: label, args: args, confirm: true}
+func change(key, hint, label string, args ...string) action {
+	a := inspect(key, hint, label, args...)
+	a.confirm = true
+	return a
 }
 
 func prompt(a action, kind inputKind) action {
@@ -39,20 +46,20 @@ func prompt(a action, kind inputKind) action {
 }
 
 var maintenanceActions = []action{
-	change("m", "Update Homebrew and taps", "update"),
-	inspect("v", "Preview all upgrades", "upgrade", "--dry-run"),
-	change("U", "Upgrade all packages", "upgrade"),
-	inspect("", "Check Homebrew health", "doctor"),
-	inspect("", "Show Homebrew configuration", "config"),
-	inspect("", "Find missing dependencies", "missing"),
-	inspect("", "List leaf formulae", "leaves"),
-	inspect("", "Preview cleanup", "cleanup", "--dry-run"),
-	change("", "Clean old versions and downloads", "cleanup"),
-	inspect("", "Preview unused dependency removal", "autoremove", "--dry-run"),
-	change("", "Remove unused dependencies", "autoremove"),
-	prompt(change("", "Export a Brewfile", "bundle", "dump"), fileInput),
-	prompt(change("", "Check a Brewfile", "bundle", "check"), fileInput),
-	prompt(change("", "Install from a Brewfile", "bundle", "install"), fileInput),
+	change("m", "update", "Update Homebrew and taps", "update"),
+	inspect("v", "preview", "Preview all upgrades", "upgrade", "--dry-run"),
+	change("U", "upgrade all", "Upgrade all packages", "upgrade"),
+	inspect("", "", "Check Homebrew health", "doctor"),
+	inspect("", "", "Show Homebrew configuration", "config"),
+	inspect("", "", "Find missing dependencies", "missing"),
+	inspect("", "", "List leaf formulae", "leaves"),
+	inspect("", "", "Preview cleanup", "cleanup", "--dry-run"),
+	change("", "", "Clean old versions and downloads", "cleanup"),
+	inspect("", "", "Preview unused dependency removal", "autoremove", "--dry-run"),
+	change("", "", "Remove unused dependencies", "autoremove"),
+	prompt(change("", "", "Export a Brewfile", "bundle", "dump"), fileInput),
+	prompt(change("", "", "Check a Brewfile", "bundle", "check"), fileInput),
+	prompt(change("", "", "Install from a Brewfile", "bundle", "install"), fileInput),
 }
 
 func (m model) actions() []action {
@@ -61,25 +68,28 @@ func (m model) actions() []action {
 	case maintenancePage:
 		if selected {
 			index := slices.IndexFunc(maintenanceActions, func(a action) bool { return a.label == row.name })
-			return []action{maintenanceActions[index]}
+			chosen := maintenanceActions[index]
+			chosen.shortcut = shortcut{"enter", "open"}
+			return append([]action{chosen}, maintenanceActions[:3]...)
 		}
+		return maintenanceActions[:3]
 	case tapsPage:
-		actions := []action{prompt(change("n", "Add tap", "tap"), tapInput)}
+		actions := []action{prompt(change("n", "add tap", "Add tap", "tap"), tapInput)}
 		if selected {
 			actions = append([]action{
-				inspect("enter", "Tap information", "tap-info", row.name),
-				change("d", "Remove tap", "untap", row.name),
+				inspect("enter", "info", "Tap information", "tap-info", row.name),
+				change("d", "remove", "Remove tap", "untap", row.name),
 			}, actions...)
 		}
 		return actions
 	case servicesPage:
 		if selected {
 			return []action{
-				inspect("enter", "Service information", "services", "info", row.name),
-				change("s", "Start service at login", "services", "start", row.name),
-				change("x", "Stop service", "services", "stop", row.name),
-				change("r", "Restart service", "services", "restart", row.name),
-				change("", "Run until logout", "services", "run", row.name),
+				inspect("enter", "info", "Service information", "services", "info", row.name),
+				change("s", "start", "Start service at login", "services", "start", row.name),
+				change("x", "stop", "Stop service", "services", "stop", row.name),
+				change("r", "restart", "Restart service", "services", "restart", row.name),
+				change("t", "run", "Run until logout", "services", "run", row.name),
 			}
 		}
 	default:
@@ -90,8 +100,8 @@ func (m model) actions() []action {
 		switch m.page {
 		case discoverPage:
 			actions = append(actions,
-				prompt(change("", "Install formula by name", "install", "--formula"), packageInput),
-				prompt(change("", "Install cask by name", "install", "--cask"), packageInput),
+				prompt(change("I", "install formula", "Install formula by name", "install", "--formula"), packageInput),
+				prompt(change("C", "install cask", "Install cask by name", "install", "--cask"), packageInput),
 			)
 		case outdatedPage:
 			actions = append(actions, maintenanceActions[0:3]...)
@@ -104,31 +114,31 @@ func (m model) actions() []action {
 func packageActions(row entry) []action {
 	flag := "--" + strings.ToLower(row.kind)
 	actions := []action{
-		inspect("enter", "Package information", "info", flag, row.name),
-		inspect("D", "Dependency tree", "deps", "--tree", flag, row.name),
+		inspect("enter", "info", "Package information", "info", flag, row.name),
+		inspect("D", "deps", "Dependency tree", "deps", "--tree", flag, row.name),
 	}
 	if row.kind == formula {
-		actions = append(actions, inspect("w", "Installed dependents", "uses", "--installed", "--formula", row.name))
+		actions = append(actions, inspect("w", "dependents", "Installed dependents", "uses", "--installed", "--formula", row.name))
 	}
 	if !row.installed {
-		return append(actions, change("i", "Install package", "install", flag, row.name))
+		return append(actions, change("i", "install", "Install package", "install", flag, row.name))
 	}
 	if row.pinned {
-		actions = append(actions, change("p", "Unpin package", "unpin", flag, row.name))
+		actions = append(actions, change("p", "unpin", "Unpin package", "unpin", flag, row.name))
 	} else {
 		actions = append(actions,
-			change("u", "Upgrade package", "upgrade", flag, row.name),
-			change("p", "Pin package", "pin", flag, row.name),
+			change("u", "upgrade", "Upgrade package", "upgrade", flag, row.name),
+			change("p", "pin", "Pin package", "pin", flag, row.name),
 		)
 	}
 	actions = append(actions,
-		change("r", "Reinstall package", "reinstall", flag, row.name),
-		change("d", "Uninstall package", "uninstall", flag, row.name),
+		change("r", "reinstall", "Reinstall package", "reinstall", flag, row.name),
+		change("d", "uninstall", "Uninstall package", "uninstall", flag, row.name),
 	)
 	if row.kind == formula {
 		actions = append(actions,
-			change("", "Link formula", "link", flag, row.name),
-			change("", "Unlink formula", "unlink", flag, row.name),
+			change("L", "link", "Link formula", "link", flag, row.name),
+			change("X", "unlink", "Unlink formula", "unlink", flag, row.name),
 		)
 	}
 	return actions
