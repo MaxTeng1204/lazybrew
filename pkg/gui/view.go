@@ -143,8 +143,12 @@ func (m *model) resize(width, height int) {
 		m.output.SetWidth(width - 4)
 		m.output.SetHeight(height - 5)
 	}
+	follow := m.running && m.logView.AtBottom()
 	m.logView.SetWidth(layout.right - 4)
 	m.logView.SetHeight(layout.commandHeight - 3)
+	if follow {
+		m.logView.GotoBottom()
+	}
 	if m.command != nil {
 		if err := m.command.resize(m.logView.Width(), m.logView.Height()); err != nil {
 			m.notice = commands.PlainOutput(fmt.Sprintf("Could not resize command terminal: %v", err))
@@ -313,6 +317,11 @@ func (m model) footer() []string {
 			used += size
 		}
 		lines = append(lines, line)
+	}
+	// Reserve four rows per pane: two borders, a title, and one content line.
+	maxRows := max(minTerminalHeight, m.height) - 3 - 2*4
+	if len(lines) > maxRows {
+		return append(lines[:maxRows-1], " "+hi.Render("Tab")+" tabs  "+hi.Render("↑/↓")+" move  "+hi.Render("?")+" help  "+hi.Render("q")+" quit")
 	}
 	return lines
 }
