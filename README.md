@@ -2,13 +2,15 @@
 
 Find packages, check licenses, and run Homebrew from one macOS terminal view.
 
-## Run it
+## Install
+
+On macOS with Go 1.26 or newer, run:
 
 ```sh
-go run .
+go install github.com/MaxTeng1204/lazybrew@v0.1.0
 ```
 
-Run from the repo checkout with Go 1.26+, `brew` on your `PATH`, and a 44×14 or larger terminal. For a permanent install, run `go install .` and add Go’s bin directory to your `PATH`.
+With Go’s bin directory and Homebrew on your `PATH`, run `lazybrew` in a terminal at least 44 columns by 14 rows. From a source checkout, use `go run .`.
 
 ## Try it
 
