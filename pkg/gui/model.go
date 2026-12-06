@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"slices"
@@ -30,11 +31,12 @@ var pageNames = [...]string{"Installed", "Outdated", "Discover", "Services", "Ta
 var shortPageNames = [...]string{"Pkg", "Old", "Find", "Svc", "Tap", "Tool"}
 
 type pageState struct {
-	rows            []commands.Entry
-	filter, query   string
-	request         uint64
-	loaded, loading bool
-	err             error
+	restoreSelection commands.Entry
+	rows             []commands.Entry
+	filter, query    string
+	request          uint64
+	loaded, loading  bool
+	err              error
 }
 
 type mode int
@@ -54,11 +56,14 @@ type pageLoaded struct {
 	err     error
 }
 
-type packageDetailsTick struct{}
+type detailsRequest struct {
+	row     commands.Entry
+	catalog uint64
+	cancel  context.CancelFunc
+}
 
 type packageDetailsLoaded struct {
-	row     commands.Entry
-	request uint64
+	request *detailsRequest
 	details *commands.PackageDetails
 	latest  string
 }
@@ -80,7 +85,7 @@ type model struct {
 	logView        viewport.Model
 	listOffset     int
 	detailOffset   int
-	detailsPending bool
+	detailsRequest *detailsRequest
 	mode           mode
 	inputKind      inputKind
 	previousFilter string
@@ -199,10 +204,14 @@ func (m model) installedInventoryReady() bool {
 }
 
 func (m *model) refreshAfterCommand() tea.Cmd {
+	selected, _ := m.selected()
 	for _, p := range []page{installedPage, outdatedPage, servicesPage, tapsPage} {
 		m.sequence++
 		state := &m.pages[p]
 		*state = pageState{filter: state.filter, request: m.sequence}
+		if m.page == p {
+			state.restoreSelection = selected
+		}
 	}
 	m.syncTable(true)
 	if m.page == installedPage || m.page == discoverPage || m.page == maintenancePage {
@@ -221,7 +230,13 @@ func (m model) selected() (commands.Entry, bool) {
 
 func (m *model) syncTable(keepSelection bool) {
 	current, selected := m.selected()
-	state := m.pages[m.page]
+	state := &m.pages[m.page]
+	if !selected && keepSelection && state.restoreSelection.Name != "" {
+		current, selected = state.restoreSelection, true
+	}
+	if state.loaded {
+		state.restoreSelection = commands.Entry{}
+	}
 	var installed map[string]commands.Entry
 	if m.page == discoverPage || m.page == outdatedPage {
 		installed = make(map[string]commands.Entry)
@@ -247,6 +262,7 @@ func (m *model) syncTable(keepSelection bool) {
 				match.Name = row.Name
 				row = match
 			} else {
+				row.InventoryName = row.Name
 				row.Name, row.Description, row.Details = match.Name, match.Description, match.Details
 			}
 		}
@@ -254,7 +270,11 @@ func (m *model) syncTable(keepSelection bool) {
 		if !strings.Contains(strings.ToLower(fields), filter) {
 			continue
 		}
-		if keepSelection && selected && sameEntry(current, row) {
+		matches := sameEntry(current, row)
+		if m.page == outdatedPage && row.Kind == current.Kind && row.Kind == commands.Cask {
+			matches = matches || lookupName == current.InventoryName || lookupName == current.Name
+		}
+		if keepSelection && selected && matches {
 			cursor = len(rows)
 		}
 		m.visible = append(m.visible, row)
@@ -276,6 +296,10 @@ func (m *model) keepSelectionVisible() {
 func (m model) needsPackageDetails(row commands.Entry) bool {
 	return m.page == discoverPage && (m.mode == browseMode || m.focusedDetails()) && !m.pages[discoverPage].loading &&
 		(row.Kind == commands.Formula || row.Kind == commands.Cask) && !row.Installed && row.Details == nil
+}
+
+func (m *model) focusDetails() {
+	m.showOutput(m.summary(m.output.Width()))
 }
 
 func (m model) focusedDetails() bool {
@@ -334,6 +358,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousLayout := m.layout(footerRows)
 	previousPage := m.page
 	previousEntry, _ := m.selected()
+	previousWidth := m.output.Width()
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
@@ -345,30 +370,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.syncTable(true)
 			}
 		}
-	case packageDetailsTick:
-		m.detailsPending = false
-		if row, ok := m.selected(); ok && m.needsPackageDetails(row) {
-			brew, request := m.brew, m.pages[discoverPage].request
-			m.detailsPending = true
-			cmd = func() tea.Msg {
-				details, latest := commands.ReadPackageDetails(brew, row)
-				return packageDetailsLoaded{row, request, details, latest}
-			}
-		}
 	case packageDetailsLoaded:
-		m.detailsPending = false
 		state := &m.pages[discoverPage]
-		if state.request == msg.request {
-			if i := slices.IndexFunc(state.rows, func(row commands.Entry) bool { return sameEntry(row, msg.row) }); i >= 0 {
+		if msg.request == m.detailsRequest && msg.request.catalog == state.request {
+			if i := slices.IndexFunc(state.rows, func(row commands.Entry) bool { return sameEntry(row, msg.request.row) }); i >= 0 {
 				row := &state.rows[i]
 				row.Details, row.Description, row.Latest = msg.details, commands.PlainOutput(msg.details.Desc), commands.PlainOutput(msg.latest)
-				if m.page == discoverPage {
-					m.syncTable(true)
-					if m.focusedDetails() {
-						_, body := m.summary(m.output.Width())
-						m.output.SetContent(body)
-					}
-				}
+				m.syncTable(true)
 			}
 		}
 	case commandStarted:
@@ -429,11 +437,44 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize(m.width, m.height)
 	}
 	m.keepSelectionVisible()
-	if row, ok := m.selected(); ok && !m.detailsPending && m.needsPackageDetails(row) {
-		m.detailsPending = true
-		cmd = tea.Batch(cmd, tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return packageDetailsTick{} }))
+	row, selected := m.selected()
+	if m.focusedDetails() && (previousEntry != row || previousWidth != m.output.Width()) {
+		_, body := m.summary(m.output.Width())
+		m.output.SetContent(body)
+		if !sameEntry(previousEntry, row) {
+			m.output.GotoTop()
+		}
 	}
+	cmd = tea.Batch(cmd, m.loadSelectedDetails(row, selected))
 	return m, cmd
+}
+
+func (m *model) loadSelectedDetails(row commands.Entry, selected bool) tea.Cmd {
+	needed := selected && m.needsPackageDetails(row)
+	catalog := m.pages[discoverPage].request
+	if pending := m.detailsRequest; pending != nil {
+		if needed && pending.catalog == catalog && sameEntry(pending.row, row) {
+			return nil
+		}
+		pending.cancel()
+		m.detailsRequest = nil
+	}
+	if !needed {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	request := &detailsRequest{row: row, catalog: catalog, cancel: cancel}
+	m.detailsRequest = request
+	brew := m.brew
+	return func() tea.Msg {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(250 * time.Millisecond):
+		}
+		details, latest := commands.ReadPackageDetailsContext(ctx, brew, row)
+		return packageDetailsLoaded{request, details, latest}
+	}
 }
 
 func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
@@ -550,6 +591,8 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "?":
 		m.showOutput("Keyboard help", m.keyboardHelp())
 		m.mode = helpMode
+	case "ctrl+o":
+		m.focusDetails()
 	case "o":
 		m.focusCommandLog()
 
