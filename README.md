@@ -2,6 +2,8 @@
 
 Find packages, check licenses, and run Homebrew from one macOS terminal view.
 
+![Searching for ripgrep, viewing package details, and opening keyboard help in Lazybrew](docs/demo.gif)
+
 ## Run it
 
 ```sh
