@@ -311,7 +311,7 @@ func (m *model) runCommand(a action) tea.Cmd {
 	m.commandLog = ""
 	m.logTitle = a.label
 	m.logView.SetContent(commands.ShowCommand(a.args))
-	m.logView.GotoTop()
+	m.logView.GotoBottom()
 	m.mode, m.commandPane = outputMode, true
 	m.running = true
 	m.notice = "Running " + commands.ShowCommand(a.args) + "…"
