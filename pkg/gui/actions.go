@@ -130,7 +130,7 @@ func packageActions(row commands.Entry) []action {
 		inspect("d", "deps", "Dependency tree", "deps", "--tree", flag, row.Name),
 	}
 	if row.Kind == commands.Formula {
-		actions = append(actions, inspect("D", "dependents", "Installed dependents", "uses", "--installed", "--formula", row.Name))
+		actions = append(actions, inspect("D", "dependents", "Installed dependents", "uses", "--installed", row.Name))
 	}
 	if !row.Installed {
 		return append(actions, change("i", "install", "Install package", "install", flag, row.Name))
