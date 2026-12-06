@@ -195,3 +195,29 @@ func TestCommandPaneFitsBelowDetails(t *testing.T) {
 		}
 	}
 }
+
+func TestMinimumTerminalShowsCommandLog(t *testing.T) {
+	for _, p := range []page{outdatedPage, servicesPage} {
+		m := NewModel("/unused/brew")
+		m.resize(minTerminalWidth, minTerminalHeight)
+		m.switchPage(p)
+		m = updateModel(m, pageLoaded{page: p, request: m.pages[p].request, rows: []commands.Entry{{Name: "redis", Kind: commands.Formula, Installed: true}}})
+		m.logTitle = "Completed"
+		m.logView.SetContent("Last line")
+		screen := ansi.Strip(m.render())
+		if w, h := lipgloss.Size(screen); w != minTerminalWidth || h != minTerminalHeight || !strings.Contains(screen, "Last line") {
+			t.Fatalf("%s hid log output at %dx%d:\n%s", pageNames[p], w, h, screen)
+		}
+	}
+}
+
+func TestWrappedCommandFollowsFirstPrompt(t *testing.T) {
+	m := NewModel("/unused/brew")
+	m.resize(minTerminalWidth, minTerminalHeight)
+	m.choose(change("", "", "Check Brewfile", "bundle", "check", "--file="+strings.Repeat("directory/", 10)+"Brewfile"))
+	m = updateModel(m, tea.KeyPressMsg{Code: 'y', Text: "y"})
+	m = updateModel(m, commandOutput("Password: "))
+	if !strings.Contains(m.logView.View(), "Password:") {
+		t.Fatalf("the prompt should be visible after a wrapped command: %q", m.logView.View())
+	}
+}
