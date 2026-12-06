@@ -37,6 +37,7 @@ const helpText = `Navigate
   Enter                Inspect a row or open a Maintenance command
   Left click           Switch tabs, select rows, or focus a pane
   Mouse wheel          Scroll the list, details, or command output under the pointer
+  Ctrl+O               Focus Details
   o                    Focus the command log
   /                    Filter the current list on any tab
   Ctrl+F               Search the Homebrew catalog from any tab
