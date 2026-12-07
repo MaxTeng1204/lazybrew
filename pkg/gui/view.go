@@ -2,6 +2,7 @@ package gui
 
 import (
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 
@@ -17,14 +18,31 @@ const (
 	minTerminalHeight = 14
 )
 
-var (
-	accent   = lipgloss.Color("37")
-	gold     = lipgloss.Color("178")
-	border   = lipgloss.Color("244")
-	heading  = lipgloss.NewStyle().Bold(true)
-	hi       = heading.Foreground(accent)
-	selected = heading.Foreground(lipgloss.Color("231")).Background(lipgloss.Color("23"))
-)
+var heading = lipgloss.NewStyle().Bold(true)
+
+type palette struct {
+	accent, gold, border color.Color
+	selected             lipgloss.Style
+}
+
+func terminalPalette(background tea.BackgroundColorMsg) palette {
+	if background.Color == nil {
+		return palette{selected: heading.Reverse(true)}
+	}
+	lightDark := lipgloss.LightDark(background.IsDark())
+	return palette{
+		accent: lightDark(lipgloss.Color("24"), lipgloss.Color("80")),
+		gold:   lightDark(lipgloss.Color("94"), lipgloss.Color("221")),
+		border: lightDark(lipgloss.Color("240"), lipgloss.Color("248")),
+		selected: heading.Underline(true).UnderlineSpaces(true).
+			Foreground(lightDark(lipgloss.Color("231"), lipgloss.Color("232"))).
+			Background(lightDark(lipgloss.Color("24"), lipgloss.Color("80"))),
+	}
+}
+
+func (p palette) highlight() lipgloss.Style {
+	return heading.Foreground(p.accent)
+}
 
 const helpText = `Navigate
 
@@ -35,6 +53,8 @@ const helpText = `Navigate
   Ctrl+u / Ctrl+d      Move half a page
   Home / End, gg / G    Jump to start or end
   Enter                Inspect a row or open a Maintenance command
+  d                    Show the package dependency tree
+  D                    Show installed dependents of a formula
   Left click           Switch tabs, select rows, or focus a pane
   Mouse wheel          Scroll the list, details, or command output under the pointer
   o                    Focus the command log
@@ -64,11 +84,11 @@ func (m model) helpSize() (width, height int) {
 	return min(80, max(minTerminalWidth, m.width)-4), min(32, max(minTerminalHeight, m.height)-2)
 }
 
-func tableStyles() table.Styles {
+func (p palette) tableStyles() table.Styles {
 	return table.Styles{
-		Header:   hi,
+		Header:   p.highlight(),
 		Cell:     lipgloss.NewStyle(),
-		Selected: selected,
+		Selected: p.selected,
 	}
 }
 
@@ -189,7 +209,7 @@ func (m model) tabs() []string {
 	for i, label := range labels {
 		tab := fmt.Sprintf("%d %s", i+1, label)
 		if page(i) == m.page {
-			tab = selected.Render("[" + tab + "]")
+			tab = m.theme.selected.Render("[" + tab + "]")
 		} else {
 			tab = " " + tab + " "
 		}
@@ -208,7 +228,7 @@ func (m model) render() string {
 		background.mode = browseMode
 		width, height := m.helpSize()
 		title := fmt.Sprintf("Keybindings · %s · %d%%", pageNames[m.page], int(m.output.ScrollPercent()*100))
-		popup := panel(title, m.output.View()+"\n\n"+hi.Render("↑/↓")+" scroll · "+hi.Render("Esc/q/?")+" close", width, height, true)
+		popup := m.panel(title, m.output.View()+"\n\n"+m.theme.highlight().Render("↑/↓")+" scroll · "+m.theme.highlight().Render("Esc/q/?")+" close", width, height, true)
 		return lipgloss.NewCompositor(
 			lipgloss.NewLayer(background.render()),
 			lipgloss.NewLayer(popup).X((m.width-width)/2).Y((m.height-height)/2).Z(1),
@@ -216,11 +236,11 @@ func (m model) render() string {
 	}
 	footer := m.footer()
 	layout := m.layout(len(footer))
-	top := heading.Foreground(gold).Render(" LAZYBREW ") + " Homebrew package manager"
+	top := heading.Foreground(m.theme.gold).Render(" LAZYBREW ") + " Homebrew package manager"
 
 	detailTitle, detail := m.detailView(layout, layout.detailHeight)
 	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused()
-	right := panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused)
+	right := m.panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused)
 	title, log := "Command log", "No commands run yet."
 	switch {
 	case m.mode == confirmMode:
@@ -233,11 +253,11 @@ func (m model) render() string {
 	if m.running {
 		title += " · Running"
 	}
-	log = panel(title, log, layout.right, layout.commandHeight, m.mode == confirmMode || m.commandFocused())
+	log = m.panel(title, log, layout.right, layout.commandHeight, m.mode == confirmMode || m.commandFocused())
 	body := right + "\n" + log
 	if layout.listHeight > 0 {
 		listTitle, list := m.listView()
-		left := panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
+		left := m.panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
 		if layout.wide {
 			body = lipgloss.JoinHorizontal(lipgloss.Top, left, body)
 		} else {
@@ -262,7 +282,7 @@ func (m model) footer() []string {
 	case inputMode:
 		keys = []shortcut{{"Enter", "apply"}, {"Esc", "cancel"}}
 	case confirmMode:
-		keys = []shortcut{{"y", "run"}, {"n/Esc", "cancel"}, {"↑/↓", "scroll"}}
+		keys = []shortcut{{"y", "confirm"}, {"n/Esc", "cancel"}, {"↑/↓", "scroll"}}
 	case outputMode:
 		if m.running {
 			keys = []shortcut{{"Enter", "send"}, {"Ctrl+C", "stop"}, {"PgUp/Dn", "scroll"}}
@@ -309,7 +329,7 @@ func (m model) footer() []string {
 				line += "  "
 				used += 2
 			}
-			line += hi.Render(key) + " " + binding.hint
+			line += m.theme.highlight().Render(key) + " " + binding.hint
 			used += size
 		}
 		lines = append(lines, line)
@@ -317,18 +337,18 @@ func (m model) footer() []string {
 	return lines
 }
 
-func panel(title, body string, width, height int, active bool) string {
-	color := border
+func (m model) panel(title, body string, width, height int, active bool) string {
+	color := m.theme.border
 	if active {
-		color = accent
+		color = m.theme.accent
 	}
-	heading := heading.Foreground(color).Render(ansi.Truncate(title, width-4, "…"))
+	label := heading.Foreground(color).Underline(active).UnderlineSpaces(active).Render(ansi.Truncate(title, width-4, "…"))
 	lines := strings.Split(body, "\n")
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(line, width-4, "…")
 	}
 	lines = lines[:min(len(lines), height-3)]
-	content := strings.Join(append([]string{heading}, lines...), "\n")
+	content := strings.Join(append([]string{label}, lines...), "\n")
 	return lipgloss.NewStyle().Width(width).Height(height).Padding(0, 1).
 		Border(lipgloss.RoundedBorder()).BorderForeground(color).Render(content)
 }
@@ -404,6 +424,12 @@ func (m model) summary(width int) (string, string) {
 			status += " · " + row.Status
 		}
 		lines = append(lines, status)
+	}
+	if row.Kind == commands.Formula && row.Installed {
+		if row.Details != nil && row.Details.InstallReason != "" {
+			lines = append(lines, row.Details.InstallReason)
+		}
+		lines = append(lines, "D  "+installedDependentsLabel)
 	}
 	if row.Version != "" {
 		lines = append(lines, "Installed  "+row.Version)
