@@ -678,7 +678,7 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.focusCommandLog()
 
 	case "ctrl+f":
-		return tea.Batch(m.switchPage(discoverPage), m.openInput(searchInput))
+		return m.openSearch()
 	case "/":
 		return m.openInput(filterInput)
 	case "ctrl+r":
