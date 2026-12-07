@@ -27,8 +27,9 @@ You’ll need macOS, Go 1.26+, `brew` on your `PATH`, and a terminal at least
 
 Press **Ctrl+F**, type `ripgrep`, and hit **Enter**. Select a result and press
 **Enter** again for Homebrew’s full package info. Use **Tab** to switch views
-and **?** to see available shortcuts. On an installed formula, **d** shows its
-dependency tree and **D** shows its installed dependents.
+and **?** to see available shortcuts. The focused pane has an underlined title
+in its border. On an installed formula, **d** shows its dependency tree and
+**D** shows its installed dependents.
 
 Use only trusted Brewfiles in Maintenance. Homebrew executes them as Ruby.
 

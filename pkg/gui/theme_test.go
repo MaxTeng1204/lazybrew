@@ -96,3 +96,20 @@ func TestTerminalThemes(t *testing.T) {
 		}
 	}
 }
+
+func TestPaneBorderTitleKeepsContentAndCorners(t *testing.T) {
+	m := NewModel("/unused/brew")
+	for _, title := range []string{"Discover", "Discover / 界界界界界界界界"} {
+		screen := ansi.Strip(m.panel(title, "First row\nLast row", 22, 4, true))
+		lines := strings.Split(screen, "\n")
+		if w, h := lipgloss.Size(screen); w != 22 || h != 4 {
+			t.Fatalf("panel rendered %dx%d: %q", w, h, screen)
+		}
+		if !strings.HasPrefix(lines[0], "╭─ Discover") || !strings.HasSuffix(lines[0], "─╮") {
+			t.Fatalf("title should sit between the top corners: %q", lines[0])
+		}
+		if !strings.Contains(lines[1], "First row") || !strings.Contains(lines[2], "Last row") {
+			t.Fatalf("both rows should fit below the top border: %q", screen)
+		}
+	}
+}
