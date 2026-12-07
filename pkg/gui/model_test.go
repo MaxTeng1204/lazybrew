@@ -186,11 +186,18 @@ func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 	for p := installedPage; p < pageCount; p++ {
 		m := NewModel("/unused/brew")
 		m.switchPage(p)
-		if top, _, _ := strings.Cut(ansi.Strip(m.render()), "\n"); !strings.Contains(top, "[Search Homebrew") || !strings.Contains(top, "Ctrl+F") {
+		if top := ansi.Strip(m.render()); !strings.Contains(top, "Search") || !strings.Contains(top, "/") {
 			t.Errorf("search bar is missing on %s: %q", pageNames[p], top)
 		}
 		m.pages[p].filter = "existing filter"
 		m = updateModel(m, tea.KeyPressMsg{Code: '/', Text: "/"})
+		if p == discoverPage {
+			if !m.searchFocused() {
+				t.Error("/ should search Discover")
+			}
+			m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+			continue
+		}
 		if m.page != p || m.mode != inputMode || m.inputKind != filterInput || m.input.Value() != "existing filter" {
 			t.Errorf("/ should filter %s", pageNames[p])
 		}
@@ -216,13 +223,13 @@ func TestSearchBarClickEditAndCancel(t *testing.T) {
 		m := NewModel("/unused/brew")
 		m.resize(width, 14)
 		m.pages[discoverPage].query = "ripgrep"
-		m = click(m, len(appHeading)+1, 0)
+		m = click(m, 2, 2)
 		if m.page != discoverPage || !m.searchFocused() || m.input.Value() != "ripgrep" {
 			t.Fatal("clicking the search bar should focus the existing query")
 		}
 		m = updateModel(m, tea.KeyPressMsg{Code: 'a', Text: "a"})
 		screen := m.render()
-		if top, _, _ := strings.Cut(ansi.Strip(screen), "\n"); !strings.Contains(top, "ripgrepa") {
+		if top := ansi.Strip(screen); !strings.Contains(top, "ripgrepa") {
 			t.Fatalf("search edits should appear in the top bar: %q", top)
 		}
 		m = updateModel(m, tea.PasteMsg{Content: strings.Repeat("界", width)})
@@ -230,7 +237,7 @@ func TestSearchBarClickEditAndCancel(t *testing.T) {
 			t.Fatalf("long search at width %d rendered %dx%d", width, w, h)
 		}
 		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
-		if top, _, _ := strings.Cut(ansi.Strip(m.render()), "\n"); m.mode != browseMode || !strings.Contains(top, "ripgrep") || strings.Contains(top, "ripgrepa") {
+		if top := ansi.Strip(m.render()); m.mode != browseMode || !strings.Contains(top, "ripgrep") || strings.Contains(top, "ripgrepa") {
 			t.Fatalf("Escape should restore the submitted query: %q", top)
 		}
 	}

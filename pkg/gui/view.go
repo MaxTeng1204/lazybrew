@@ -61,7 +61,7 @@ const helpText = `Navigate
   Mouse wheel          Scroll the list, details, or command output under the pointer
   Ctrl+O               Focus Details
   o                    Focus the command log
-  /                    Filter the current list on any tab
+  /                    Search Discover or filter the current list
   Ctrl+F               Focus the Homebrew search bar from any tab
   Ctrl+R               Reload the current listing
   ?                    Open or close keyboard help
@@ -97,15 +97,15 @@ func (p palette) tableStyles() table.Styles {
 
 type layout struct {
 	left, right, listHeight, detailHeight int
-	commandHeight                         int
+	commandHeight, top                    int
 	wide                                  bool
 }
 
 func (m model) layout(footerRows int) layout {
-	height := max(minTerminalHeight, m.height) - 3 - footerRows
+	height := max(minTerminalHeight, m.height) - 3 - footerRows - m.searchHeight()
 	width := max(minTerminalWidth, m.width)
 	showList := m.mode == browseMode || m.mode == helpMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused()
-	l := layout{left: width, right: width, detailHeight: height}
+	l := layout{left: width, right: width, detailHeight: height, top: 2 + m.searchHeight()}
 	// Three stacked panes need space for borders, titles, and content.
 	if width >= 76 || (showList && height < 13) {
 		l.wide = true
@@ -123,9 +123,9 @@ func (m model) layout(footerRows int) layout {
 
 func (l layout) detailTop() int {
 	if l.wide {
-		return 2
+		return l.top
 	}
-	return 2 + l.listHeight
+	return l.top + l.listHeight
 }
 
 func (m *model) resize(width, height int) {
@@ -230,21 +230,30 @@ func (m model) tabs() []string {
 }
 
 func (m model) searchWidth() int {
-	return m.width - len(appHeading) - len(" []") - len(searchHint)
+	return m.width - 4
+}
+
+func (m model) searchHeight() int {
+	if m.height < 18 {
+		return 1
+	}
+	if m.height < 22 {
+		return 3
+	}
+	return 4
 }
 
 func (m model) searchBar() string {
-	field := "Search Homebrew…"
+	field := "/"
 	if m.searchFocused() {
 		field = m.input.View()
 	} else if query := m.pages[discoverPage].query; query != "" {
-		field = "Search › " + query
+		field = "/ " + query
 	}
-	width := m.searchWidth()
-	field = ansi.Truncate(field, width, "…")
-	edge := m.theme.highlight()
-	return " " + edge.Render("[") + field + strings.Repeat(" ", width-ansi.StringWidth(field)) +
-		edge.Render("]") + edge.Render(searchHint)
+	if m.searchHeight() == 1 {
+		return ansi.Truncate(" Search  "+field, m.width, "…")
+	}
+	return m.panel("Search", field, m.width, m.searchHeight(), m.searchFocused())
 }
 
 func (m model) render() string {
@@ -269,7 +278,7 @@ func (m model) render() string {
 	}
 	footer := m.footer()
 	layout := m.layout(len(footer))
-	top := heading.Foreground(m.theme.gold).Render(appHeading) + m.searchBar()
+	top := heading.Foreground(m.theme.gold).Render(appHeading)
 
 	detailTitle, detail := m.detailView(layout, layout.detailHeight)
 	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused() && !m.searchFocused()
@@ -306,7 +315,7 @@ func (m model) render() string {
 	} else if m.pages[m.page].loading {
 		notice = "Loading " + strings.ToLower(pageNames[m.page]) + "…  " + notice
 	}
-	screen := []string{top, strings.Join(m.tabs(), ""), body, " " + ansi.Truncate(notice, m.width-1, "…")}
+	screen := []string{top, strings.Join(m.tabs(), ""), m.searchBar(), body, " " + ansi.Truncate(notice, m.width-1, "…")}
 	return strings.Join(append(screen, footer...), "\n")
 }
 
@@ -338,7 +347,11 @@ func (m model) footer() []string {
 		if len(keys) > 0 {
 			groups = append(groups, keys)
 		}
-		keys = []shortcut{{"Tab", "tabs"}, {"↑/↓", "move"}, {"/", "filter"}}
+		hint := "filter"
+		if m.page == discoverPage {
+			hint = "search"
+		}
+		keys = []shortcut{{"Tab", "tabs"}, {"↑/↓", "move"}, {"/", hint}}
 		if m.page != maintenancePage {
 			keys = append(keys, shortcut{"Ctrl+R", "reload"})
 		}

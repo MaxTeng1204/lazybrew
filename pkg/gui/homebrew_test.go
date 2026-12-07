@@ -85,7 +85,7 @@ esac
 	if fetch == nil || m.detailsRequest == nil {
 		t.Fatal("Discover should queue metadata for the selected package")
 	}
-	m = click(m, m.layout(len(m.footer())).left+2, 4)
+	m = click(m, m.layout(len(m.footer())).left+2, m.layout(len(m.footer())).detailTop()+1)
 	result := fetch()
 	m = updateModel(m, result)
 	for _, want := range []string{"A new tool", "License  MIT", "Available  1.2"} {

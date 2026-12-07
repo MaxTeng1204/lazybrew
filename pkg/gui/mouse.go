@@ -14,7 +14,7 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		msg.X < 0 || msg.X >= m.width || msg.Y < 0 || msg.Y >= m.height {
 		return nil
 	}
-	if msg.Y == 0 && msg.X > len(appHeading) && m.mode == browseMode {
+	if msg.Y >= 2 && msg.Y < 2+m.searchHeight() && m.mode == browseMode {
 		m.gPending = false
 		return m.openSearch()
 	}
@@ -31,10 +31,10 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 	}
 
 	layout := m.layout(len(m.footer()))
-	if msg.X < layout.left && msg.Y >= 2 && msg.Y < 2+layout.listHeight {
-		const firstListRow = 4 // App heading, tabs, pane border, and column headings.
+	if msg.X < layout.left && msg.Y >= layout.top && msg.Y < layout.top+layout.listHeight {
+		firstListRow := layout.top + 2
 		row := -1
-		if msg.X >= 2 && msg.X < layout.left-2 && msg.Y >= firstListRow && msg.Y < 1+layout.listHeight {
+		if msg.X >= 2 && msg.X < layout.left-2 && msg.Y >= firstListRow && msg.Y < layout.top-1+layout.listHeight {
 			row = m.listOffset + msg.Y - firstListRow
 		}
 		var clicked commands.Entry
@@ -102,7 +102,7 @@ func (m *model) handleWheel(msg tea.MouseWheelMsg, l layout) {
 		lines := strings.Count(body, "\n") + 1
 		offset := detailScrollOffset(m.detailOffset, lines, height)
 		m.detailOffset = detailScrollOffset(offset+delta, lines, height)
-	case m.mode == browseMode && msg.X < l.left && msg.Y >= 2 && msg.Y < 2+l.listHeight && len(m.visible) > 0:
+	case m.mode == browseMode && msg.X < l.left && msg.Y >= l.top && msg.Y < l.top+l.listHeight && len(m.visible) > 0:
 		m.gPending = false
 		height := m.table.Height()
 		m.listOffset = min(max(0, m.listOffset+delta), max(0, len(m.visible)-height))

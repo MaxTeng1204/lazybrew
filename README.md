@@ -30,8 +30,8 @@ You’ll need macOS, Go 1.26+, `brew` on your `PATH`, and a terminal at least
 44 columns by 14 rows. For an installed build, put Go’s bin directory on your
 `PATH` and run `lazybrew`.
 
-Press **Ctrl+F** to search, or click the search bar on any tab in the current
-source build. Type `ripgrep` and press **Enter**. Select a result and press
+Press **Ctrl+F** to search, or click the search pane on any tab in the current
+source build. Press **/** to filter Installed or search the catalog on Discover. Type `ripgrep` and press **Enter**. Select a result and press
 **Enter** again for Homebrew’s full package info. Use **Tab** to switch views
 and **?** to see available shortcuts. The focused pane has an underlined title
 in its border. On an installed formula, **d** shows its dependency tree and

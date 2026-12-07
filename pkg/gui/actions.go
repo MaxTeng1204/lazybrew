@@ -186,6 +186,10 @@ func (m *model) openSearch() tea.Cmd {
 
 func (m *model) openInput(kind inputKind) tea.Cmd {
 	m.mode, m.inputKind, m.inputError = inputMode, kind, ""
+	m.input.Prompt = "› "
+	if kind == searchInput {
+		m.input.Prompt = "/ "
+	}
 	m.input.SetValue("")
 	switch kind {
 	case filterInput:

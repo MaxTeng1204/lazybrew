@@ -698,6 +698,9 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+f":
 		return m.openSearch()
 	case "/":
+		if m.page == discoverPage {
+			return m.openSearch()
+		}
 		return m.openInput(filterInput)
 	case "ctrl+r":
 		return m.refresh()
