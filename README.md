@@ -18,8 +18,13 @@ watch it run in the same view.
 
 ## Quick start
 
-From the repo checkout, start Lazybrew with `go run .` or install it with
-`go install .`.
+Install the tagged release with Go:
+
+```sh
+go install github.com/MaxTeng1204/lazybrew@v0.1.0
+```
+
+From a source checkout, use `go run .` or `go install .`.
 
 You’ll need macOS, Go 1.26+, `brew` on your `PATH`, and a terminal at least
 44 columns by 14 rows. For an installed build, put Go’s bin directory on your
@@ -29,7 +34,8 @@ Press **Ctrl+F**, type `ripgrep`, and hit **Enter**. Select a result and press
 **Enter** again for Homebrew’s full package info. Use **Tab** to switch views
 and **?** to see available shortcuts. The focused pane has an underlined title
 in its border. On an installed formula, **d** shows its dependency tree and
-**D** shows its installed dependents.
+**D** shows its installed dependents. Press **Ctrl+O** to focus and scroll
+Details, then **Esc** to return.
 
 Use only trusted Brewfiles in Maintenance. Homebrew executes them as Ruby.
 
