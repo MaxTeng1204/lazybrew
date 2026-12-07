@@ -35,7 +35,31 @@ type PackageDetails struct {
 	Dependencies                          []string
 	BuildDependencies                     []string                         `json:"build_dependencies"`
 	DependsOn                             struct{ Formula, Cask []string } `json:"depends_on"`
+	InstallReason                         string                           `json:"-"`
 	Unavailable                           bool                             `json:"-"`
+}
+
+type installedFormulaVersion struct {
+	Version      string
+	OnRequest    *bool `json:"installed_on_request"`
+	AsDependency *bool `json:"installed_as_dependency"`
+}
+
+func (v installedFormulaVersion) installReason() string {
+	if v.OnRequest != nil {
+		if v.AsDependency != nil && *v.OnRequest == *v.AsDependency {
+			return ""
+		}
+		if *v.OnRequest {
+			return "Installed by request"
+		}
+		// Current Homebrew reports only installed_on_request.
+		return "Installed as a dependency"
+	}
+	if v.AsDependency != nil && *v.AsDependency {
+		return "Installed as a dependency"
+	}
+	return ""
 }
 
 type brewInventory struct {
@@ -46,7 +70,7 @@ type brewInventory struct {
 		Revision  int
 		Pinned    bool
 		Versions  struct{ Stable string }
-		Installed []struct{ Version string }
+		Installed []installedFormulaVersion
 	}
 	Casks []struct {
 		PackageDetails
@@ -147,9 +171,14 @@ func InstalledEntries(path string) ([]Entry, error) {
 			continue
 		}
 		var versions []string
+		reason := f.Installed[0].installReason()
 		for _, installed := range f.Installed {
 			versions = append(versions, installed.Version)
+			if reason != "" && reason != installed.installReason() {
+				reason = ""
+			}
 		}
+		f.PackageDetails.InstallReason = reason
 		rows = append(rows, Entry{Name: name, Kind: Formula, Version: strings.Join(versions, ", "),
 			Latest: formulaVersion(f.Versions.Stable, f.Revision), Description: f.Desc, Installed: true, Pinned: f.Pinned, Details: &f.PackageDetails})
 	}
