@@ -280,3 +280,31 @@ func TestHomeAndEndInOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestInstalledFilterUsesSearchPane(t *testing.T) {
+	for _, size := range [][2]int{{44, 14}, {100, 30}} {
+		m := NewModel("/unused/brew")
+		m.resize(size[0], size[1])
+		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
+			{Name: "git", Kind: commands.Formula, Installed: true},
+			{Name: "wget", Kind: commands.Formula, Installed: true},
+		}})
+		m = updateModel(m, tea.KeyPressMsg{Code: '/', Text: "/"})
+		m = updateModel(m, tea.KeyPressMsg{Code: 'g', Text: "g"})
+		screen := ansi.Strip(m.render())
+		if !m.searchFocused() || m.inputKind != filterInput || !strings.Contains(screen, "/ g") || !strings.Contains(screen, "Details") {
+			t.Fatalf("filter should remain in the search pane with Details visible:\n%s", screen)
+		}
+		if len(m.visible) != 2 {
+			t.Fatalf("expected both packages to match g, got %d", len(m.visible))
+		}
+		m = updateModel(m, tea.KeyPressMsg{Code: 'i', Text: "i"})
+		if len(m.visible) != 1 || m.visible[0].Name != "git" {
+			t.Fatal("filter should update installed rows while typing")
+		}
+		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+		if len(m.visible) != 2 || m.pages[installedPage].filter != "" {
+			t.Fatal("Escape should restore the previous filter")
+		}
+	}
+}

@@ -177,7 +177,7 @@ func (m *model) choose(a action) tea.Cmd {
 }
 
 func (m model) searchFocused() bool {
-	return m.mode == inputMode && m.inputKind == searchInput
+	return m.mode == inputMode && (m.inputKind == searchInput || m.inputKind == filterInput)
 }
 
 func (m *model) openSearch() tea.Cmd {
@@ -187,7 +187,7 @@ func (m *model) openSearch() tea.Cmd {
 func (m *model) openInput(kind inputKind) tea.Cmd {
 	m.mode, m.inputKind, m.inputError = inputMode, kind, ""
 	m.input.Prompt = "› "
-	if kind == searchInput {
+	if kind == searchInput || kind == filterInput {
 		m.input.Prompt = "/ "
 	}
 	m.input.SetValue("")
