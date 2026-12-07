@@ -1,6 +1,8 @@
 package gui
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -193,5 +195,82 @@ func TestCommandPaneFitsBelowDetails(t *testing.T) {
 				t.Errorf("command output should fit below Details at %dx%d", size[0], size[1])
 			}
 		}
+	}
+}
+
+func TestInterruptBeforeCommandStarts(t *testing.T) {
+	m := NewModel(fakeBrew(t, "exit 0"))
+	start := m.runCommand(change("p", "pin", "Pin package", "pin", "demo"))
+	m = updateModel(m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	finished, ok := start().(commandFinished)
+	if !ok || !errors.Is(finished.err, context.Canceled) {
+		t.Fatalf("expected cancellation before launch: %+v", finished)
+	}
+	m = updateModel(m, finished)
+	if m.running {
+		t.Fatal("cancelled command still running")
+	}
+}
+
+func TestInterruptDuringStartupHandoff(t *testing.T) {
+	m := NewModel(fakeBrew(t, "printf ready; exec sleep 4"))
+	start := m.runCommand(inspect("", "", "test", "config"))
+	started := start().(commandStarted)
+	if msg := nextCommandEvent(t, started.session); msg != commandOutput("ready") {
+		t.Fatalf("missing readiness prompt: %v", msg)
+	}
+	m = updateModel(m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	m = updateModel(m, started)
+	for m.running {
+		m = updateModel(m, nextCommandEvent(t, started.session))
+	}
+	if !strings.Contains(m.notice, "Failed") {
+		t.Fatalf("interrupt lost before session handoff: %s", m.notice)
+	}
+}
+
+func TestInterruptWhilePasteIsBlocked(t *testing.T) {
+	m := NewModel(fakeBrew(t, "stty raw -echo; printf ready; exec sleep 4"))
+	cmd := m.runCommand(inspect("", "", "test", "config"))
+	m = startTestCommand(t, m, cmd)
+	session := m.command
+	for !strings.Contains(m.commandLog, "ready") {
+		m = updateModel(m, nextCommandEvent(t, session))
+	}
+	start := time.Now()
+	m = updateModel(m, tea.PasteMsg{Content: strings.Repeat("x", 1024*1024)})
+	if time.Since(start) > time.Second {
+		t.Fatal("paste blocked the event loop")
+	}
+	m = updateModel(m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	for m.running {
+		m = updateModel(m, nextCommandEvent(t, session))
+	}
+	if !strings.Contains(m.notice, "Failed") {
+		t.Fatalf("interrupt was blocked behind paste: %s", m.notice)
+	}
+}
+
+func TestCommandBatchesOutputBeforeCompletion(t *testing.T) {
+	s := &commandSession{events: make(chan tea.Msg, 4)}
+	s.events <- commandOutput("hello")
+	s.events <- commandOutput(" world")
+	s.events <- commandFinished{}
+	if got := s.read()(); got != commandOutput("hello world") {
+		t.Fatalf("final output missing: %q", got)
+	}
+	if _, ok := s.read()().(commandFinished); !ok {
+		t.Fatal("missing completion")
+	}
+	s.events <- commandOutput("Password: ")
+	prompt := make(chan tea.Msg, 1)
+	go func() { prompt <- s.read()() }()
+	select {
+	case got := <-prompt:
+		if got != commandOutput("Password: ") {
+			t.Fatalf("prompt: %v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("interactive prompt was not flushed")
 	}
 }
