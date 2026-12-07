@@ -185,11 +185,11 @@ func TestCommandPaneFitsBelowDetails(t *testing.T) {
 			}
 			lines := strings.Split(ansi.Strip(screen), "\n")
 			if detailHeight-layout.commandHeight != (detailHeight+layout.commandHeight)%2 ||
-				(mode != inputMode && ansi.Cut(lines[detailTop+1], paneX+2, paneX+9) != "Details") {
+				(mode != inputMode && ansi.Cut(lines[detailTop], paneX+3, paneX+10) != "Details") {
 				t.Errorf("Details and the command log should split the available height at %dx%d in mode %d", size[0], size[1], mode)
 			}
-			if ansi.Cut(lines[detailTop+detailHeight+1], paneX+2, paneX+13) != "Command log" ||
-				m.logView.Width() != layout.right-4 || m.logView.Height() != layout.commandHeight-3 {
+			if ansi.Cut(lines[detailTop+detailHeight], paneX+3, paneX+14) != "Command log" ||
+				m.logView.Width() != layout.right-4 || m.logView.Height() != layout.commandHeight-2 {
 				t.Errorf("command output should fit below Details at %dx%d", size[0], size[1])
 			}
 		}

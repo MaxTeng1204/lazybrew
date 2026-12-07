@@ -148,7 +148,7 @@ func (m *model) resize(width, height int) {
 	}
 	m.table.SetColumns(columns)
 	m.table.SetWidth(listWidth)
-	m.table.SetHeight(max(2, layout.listHeight-3))
+	m.table.SetHeight(max(2, layout.listHeight-2))
 	m.table.SetCursor(m.table.Cursor())
 	m.keepSelectionVisible()
 	m.input.SetWidth(layout.right - 7)
@@ -157,14 +157,14 @@ func (m *model) resize(width, height int) {
 	if m.mode == confirmMode {
 		outputHeight = layout.commandHeight
 	}
-	m.output.SetHeight(outputHeight - 3)
+	m.output.SetHeight(outputHeight - 2)
 	if m.mode == helpMode {
 		width, height := m.helpSize()
 		m.output.SetWidth(width - 4)
-		m.output.SetHeight(height - 5)
+		m.output.SetHeight(height - 4)
 	}
 	m.logView.SetWidth(layout.right - 4)
-	m.logView.SetHeight(layout.commandHeight - 3)
+	m.logView.SetHeight(layout.commandHeight - 2)
 	if m.command != nil {
 		if err := m.command.resize(m.logView.Width(), m.logView.Height()); err != nil {
 			m.notice = commands.PlainOutput(fmt.Sprintf("Could not resize command terminal: %v", err))
@@ -342,15 +342,21 @@ func (m model) panel(title, body string, width, height int, active bool) string 
 	if active {
 		color = m.theme.accent
 	}
-	label := heading.Foreground(color).Underline(active).UnderlineSpaces(active).Render(ansi.Truncate(title, width-4, "…"))
-	lines := strings.Split(body, "\n")
+	border := lipgloss.RoundedBorder()
+	title = ansi.Truncate(title, width-6, "…")
+	label := heading.Foreground(color).Underline(active).UnderlineSpaces(active).Render(title)
+	edge := lipgloss.NewStyle().Foreground(color)
+	top := edge.Render(border.TopLeft+border.Top) + " " + label + " " +
+		edge.Render(strings.Repeat(border.Top, width-5-ansi.StringWidth(title))+border.TopRight)
+	lines := strings.SplitN(body, "\n", height)
+	lines = lines[:min(len(lines), height-2)]
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(line, width-4, "…")
 	}
-	lines = lines[:min(len(lines), height-3)]
-	content := strings.Join(append([]string{label}, lines...), "\n")
-	return lipgloss.NewStyle().Width(width).Height(height).Padding(0, 1).
-		Border(lipgloss.RoundedBorder()).BorderForeground(color).Render(content)
+	panel := lipgloss.NewStyle().Width(width).Height(height).Padding(0, 1).
+		Border(border).BorderForeground(color).Render(strings.Join(lines, "\n"))
+	_, rest, _ := strings.Cut(panel, "\n")
+	return top + "\n" + rest
 }
 
 func (m model) listView() (string, string) {
