@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/MaxTeng1204/lazybrew/pkg/commands"
 )
 
@@ -47,6 +48,13 @@ const (
 	helpMode
 )
 
+const discoverCacheLimit = 8
+
+type discoverResult struct {
+	query string
+	rows  []commands.Entry
+}
+
 type pageLoaded struct {
 	page    page
 	request uint64
@@ -69,10 +77,12 @@ type commandFinished struct {
 }
 
 type model struct {
+	theme          palette
 	brew           string
 	width, height  int
 	page           page
 	pages          [pageCount]pageState
+	discoverCache  []discoverResult
 	visible        []commands.Entry
 	table          table.Model
 	input          textinput.Model
@@ -100,7 +110,7 @@ type model struct {
 func NewModel(brew string) model {
 	m := model{
 		brew: brew, width: 80, height: 24,
-		table: table.New(table.WithFocused(true), table.WithStyles(tableStyles())),
+		table: table.New(table.WithFocused(true)),
 		input: textinput.New(), output: viewport.New(), logView: viewport.New(),
 	}
 	m.table.KeyMap.HalfPageUp.SetKeys("ctrl+u")
@@ -109,6 +119,7 @@ func NewModel(brew string) model {
 	m.logView.SoftWrap = true
 	m.input.CharLimit = 1024
 	m.input.Prompt = "› "
+	m.setTheme(tea.BackgroundColorMsg{})
 	for _, a := range maintenanceActions {
 		m.pages[maintenancePage].rows = append(m.pages[maintenancePage].rows, commands.Entry{Name: a.label})
 	}
@@ -120,7 +131,17 @@ func NewModel(brew string) model {
 }
 
 func (m model) Init() tea.Cmd {
-	return readPage(m.brew, installedPage, 0, "")
+	return tea.Batch(tea.RequestBackgroundColor, readPage(m.brew, installedPage, 0, ""))
+}
+
+func (m *model) setTheme(background tea.BackgroundColorMsg) {
+	m.theme = terminalPalette(background)
+	m.table.SetStyles(m.theme.tableStyles())
+	input := m.input.Styles()
+	input.Focused.Prompt = m.theme.highlight()
+	input.Focused.Placeholder = lipgloss.NewStyle().Foreground(m.theme.border)
+	input.Cursor.Color = m.theme.accent
+	m.input.SetStyles(input)
 }
 
 func readPage(brew string, p page, request uint64, query string) tea.Cmd {
@@ -170,6 +191,27 @@ func (m *model) load(p page) tea.Cmd {
 	return readPage(m.brew, p, state.request, state.query)
 }
 
+func (m *model) searchDiscover() tea.Cmd {
+	state := &m.pages[discoverPage]
+	for _, result := range m.discoverCache {
+		if result.query == state.query {
+			m.sequence++
+			state.request, state.loaded, state.loading = m.sequence, true, false
+			// Loading package details edits the displayed rows in place.
+			state.rows = slices.Clone(result.rows)
+			m.syncTable(false)
+			return nil
+		}
+	}
+	return m.load(discoverPage)
+}
+
+func (m *model) forgetDiscoverResult(query string) {
+	m.discoverCache = slices.DeleteFunc(m.discoverCache, func(result discoverResult) bool {
+		return result.query == query
+	})
+}
+
 func (m *model) switchPage(p page) tea.Cmd {
 	if m.page != p {
 		m.page, m.mode = p, browseMode
@@ -184,6 +226,10 @@ func (m *model) switchPage(p page) tea.Cmd {
 }
 
 func (m *model) refresh() tea.Cmd {
+	if m.page == discoverPage {
+		m.forgetDiscoverResult(m.pages[discoverPage].query)
+		return m.load(discoverPage)
+	}
 	if m.pages[m.page].loading {
 		return nil
 	}
@@ -199,13 +245,14 @@ func (m model) installedInventoryReady() bool {
 }
 
 func (m *model) refreshAfterCommand() tea.Cmd {
-	for _, p := range []page{installedPage, outdatedPage, servicesPage, tapsPage} {
+	m.discoverCache = nil
+	for _, p := range []page{installedPage, outdatedPage, discoverPage, servicesPage, tapsPage} {
 		m.sequence++
 		state := &m.pages[p]
-		*state = pageState{filter: state.filter, request: m.sequence}
+		*state = pageState{filter: state.filter, query: state.query, request: m.sequence}
 	}
 	m.syncTable(true)
-	if m.page == installedPage || m.page == discoverPage || m.page == maintenancePage {
+	if m.page == installedPage || m.page == maintenancePage {
 		return m.load(installedPage)
 	}
 	return tea.Batch(m.load(installedPage), m.load(m.page))
@@ -335,11 +382,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousPage := m.page
 	previousEntry, _ := m.selected()
 	switch msg := msg.(type) {
+	case tea.BackgroundColorMsg:
+		m.setTheme(msg)
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
 	case pageLoaded:
 		state := &m.pages[msg.page]
 		if state.request == msg.request {
+			if msg.page == discoverPage && state.query != "" && msg.err == nil {
+				m.forgetDiscoverResult(state.query)
+				if len(m.discoverCache) == discoverCacheLimit {
+					m.discoverCache = slices.Delete(m.discoverCache, 0, 1)
+				}
+				m.discoverCache = append(m.discoverCache, discoverResult{state.query, slices.Clone(msg.rows)})
+			}
 			state.rows, state.err, state.loaded, state.loading = msg.rows, msg.err, true, false
 			if m.page == msg.page || (msg.page == installedPage && (m.page == discoverPage || m.page == outdatedPage)) {
 				m.syncTable(true)
