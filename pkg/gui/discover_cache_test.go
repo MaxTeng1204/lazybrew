@@ -194,3 +194,31 @@ fi
 		t.Fatal("latest input should determine the search")
 	}
 }
+
+func TestDiscoverRanksByInstallCount(t *testing.T) {
+	m := NewModel("/unused/brew")
+	m.page = discoverPage
+	m.pages[discoverPage].loaded = true
+	m.pages[discoverPage].rows = []commands.Entry{
+		{Name: "alpha", Kind: commands.Formula},
+		{Name: "beta", Kind: commands.Formula},
+		{Name: "beta", Kind: commands.Cask},
+		{Name: "unknown", Kind: commands.Formula},
+	}
+	m.syncTable(false)
+	m = updateModel(m, installCountsLoaded{
+		"Formula/alpha": 2,
+		"Formula/beta":  10,
+		"Cask/beta":     5,
+	})
+	if m.visible[0].Name != "beta" || m.visible[0].Kind != commands.Formula ||
+		m.visible[1].Name != "beta" || m.visible[1].Kind != commands.Cask ||
+		m.visible[2].Name != "alpha" || m.visible[3].Name != "unknown" {
+		t.Fatalf("unexpected popularity order: %+v", m.visible)
+	}
+	m.table.SetCursor(0)
+	_, details := m.summary(100)
+	if !strings.Contains(details, "10 installs (30 days)") {
+		t.Fatal("package details should show the matching count")
+	}
+}

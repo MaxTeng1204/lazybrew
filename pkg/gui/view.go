@@ -491,6 +491,12 @@ func (m model) summary(width int) (string, string) {
 		}
 		lines = append(lines, "D  "+installedDependentsLabel)
 	}
+	if count, ok := m.installCounts[row.Kind+"/"+row.Name]; ok {
+		lines = append(lines, commands.FormatInstallCount(count))
+	}
+	if size := m.formulaSizes[row.Name]; row.Kind == commands.Formula && row.Installed && size != "" {
+		lines = append(lines, "Installed size  "+size)
+	}
 	if row.Version != "" {
 		lines = append(lines, "Installed  "+row.Version)
 	}

@@ -59,6 +59,12 @@ type discoverResult struct {
 	rows  []commands.Entry
 }
 
+type installCountsLoaded commands.InstallCounts
+type formulaSizeLoaded struct {
+	name, size string
+	generation uint64
+}
+
 type discoverSearchDue struct{ request uint64 }
 
 type pageLoaded struct {
@@ -86,38 +92,43 @@ type commandFinished struct {
 }
 
 type model struct {
-	theme          palette
-	brew           string
-	width, height  int
-	page           page
-	pages          [pageCount]pageState
-	discoverCache  []discoverResult
-	visible        []commands.Entry
-	table          table.Model
-	input          textinput.Model
-	output         viewport.Model
-	logView        viewport.Model
-	listOffset     int
-	detailOffset   int
-	detailsRequest *detailsRequest
-	mode           mode
-	inputKind      inputKind
-	previousFilter string
-	previousSearch string
-	inputError     string
-	pending        action
-	gPending       bool
-	outputTitle    string
-	logTitle       string
-	sequence       uint64
-	notice         string
-	running        bool
-	commandPane    bool
-	command        *commandSession
-	cancelCommand  context.CancelFunc
-	commandInput   chan string
-	commandLog     string
-	logCleaner     commandLogCleaner
+	theme                 palette
+	brew                  string
+	width, height         int
+	page                  page
+	pages                 [pageCount]pageState
+	discoverCache         []discoverResult
+	installCounts         commands.InstallCounts
+	formulaSizes          map[string]string
+	formulaSizesPending   map[string]bool
+	formulaSizeGeneration uint64
+	countsRequested       bool
+	visible               []commands.Entry
+	table                 table.Model
+	input                 textinput.Model
+	output                viewport.Model
+	logView               viewport.Model
+	listOffset            int
+	detailOffset          int
+	detailsRequest        *detailsRequest
+	mode                  mode
+	inputKind             inputKind
+	previousFilter        string
+	previousSearch        string
+	inputError            string
+	pending               action
+	gPending              bool
+	outputTitle           string
+	logTitle              string
+	sequence              uint64
+	notice                string
+	running               bool
+	commandPane           bool
+	command               *commandSession
+	cancelCommand         context.CancelFunc
+	commandInput          chan string
+	commandLog            string
+	logCleaner            commandLogCleaner
 }
 
 func NewModel(brew string) model {
@@ -139,12 +150,13 @@ func NewModel(brew string) model {
 	m.pages[maintenancePage].loaded = true
 	// Init can start this request without mutating its copy of the model.
 	m.pages[installedPage].loading = true
+	m.countsRequested = true
 	m.resize(80, 24)
 	return m
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, readPage(m.brew, installedPage, 0, ""))
+	return tea.Batch(tea.RequestBackgroundColor, readPage(m.brew, installedPage, 0, ""), func() tea.Msg { return installCountsLoaded(commands.ReadInstallCounts(context.Background())) })
 }
 
 func (m *model) setTheme(background tea.BackgroundColorMsg) {
@@ -232,6 +244,10 @@ func (m *model) switchPage(p page) tea.Cmd {
 		m.resize(m.width, m.height)
 	}
 	state := m.pages[p]
+	if p == discoverPage && !m.countsRequested {
+		m.countsRequested = true
+		return tea.Batch(m.load(p), func() tea.Msg { return installCountsLoaded(commands.ReadInstallCounts(context.Background())) })
+	}
 	if !state.loading && !state.loaded {
 		return m.load(p)
 	}
@@ -260,6 +276,9 @@ func (m model) installedInventoryReady() bool {
 func (m *model) refreshAfterCommand() tea.Cmd {
 	selected, _ := m.selected()
 	m.discoverCache = nil
+	m.formulaSizes = nil
+	m.formulaSizesPending = nil
+	m.formulaSizeGeneration++
 	for _, p := range []page{installedPage, outdatedPage, discoverPage, servicesPage, tapsPage} {
 		m.sequence++
 		state := &m.pages[p]
@@ -303,11 +322,26 @@ func (m *model) syncTable(keepSelection bool) {
 			}
 		}
 	}
+	catalog := state.rows
+	if m.page == discoverPage && len(m.installCounts) > 0 {
+		catalog = slices.Clone(state.rows)
+		slices.SortStableFunc(catalog, func(a, b commands.Entry) int {
+			aCount := m.installCounts[a.Kind+"/"+a.Name]
+			bCount := m.installCounts[b.Kind+"/"+b.Name]
+			if aCount > bCount {
+				return -1
+			}
+			if aCount < bCount {
+				return 1
+			}
+			return 0
+		})
+	}
 	var rows []table.Row
 	m.visible = m.visible[:0]
 	cursor := 0
 	filter := strings.ToLower(state.filter)
-	for _, row := range state.rows {
+	for _, row := range catalog {
 		lookupName := row.Name
 		if row.InventoryName != "" {
 			lookupName = row.InventoryName
@@ -426,6 +460,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setTheme(msg)
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
+	case formulaSizeLoaded:
+		if msg.generation != m.formulaSizeGeneration {
+			break
+		}
+		delete(m.formulaSizesPending, msg.name)
+		if m.formulaSizes == nil {
+			m.formulaSizes = make(map[string]string)
+		}
+		m.formulaSizes[msg.name] = msg.size
+		if m.focusedDetails() {
+			_, body := m.summary(m.output.Width())
+			m.output.SetContent(body)
+		}
+	case installCountsLoaded:
+		m.installCounts = commands.InstallCounts(msg)
+		if m.focusedDetails() {
+			_, body := m.summary(m.output.Width())
+			m.output.SetContent(body)
+		}
+		if m.page == discoverPage {
+			m.syncTable(true)
+		}
 	case discoverSearchDue:
 		if m.pages[discoverPage].request == msg.request {
 			cmd = m.searchDiscover()
@@ -542,8 +598,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.output.GotoTop()
 		}
 	}
-	cmd = tea.Batch(cmd, m.loadSelectedDetails(row, selected))
+	cmd = tea.Batch(cmd, m.loadSelectedDetails(row, selected), m.loadFormulaSize(row, selected))
 	return m, cmd
+}
+
+func (m *model) loadFormulaSize(row commands.Entry, selected bool) tea.Cmd {
+	if !selected || !row.Installed || row.Kind != commands.Formula {
+		return nil
+	}
+	if m.formulaSizes == nil {
+		m.formulaSizes = make(map[string]string)
+		m.formulaSizesPending = make(map[string]bool)
+	}
+	if _, ok := m.formulaSizes[row.Name]; ok || m.formulaSizesPending[row.Name] {
+		return nil
+	}
+	m.formulaSizesPending[row.Name] = true
+	brew, name, generation := m.brew, row.Name, m.formulaSizeGeneration
+	return func() tea.Msg {
+		size, _ := commands.InstalledFormulaSize(brew, name)
+		return formulaSizeLoaded{name, size, generation}
+	}
 }
 
 func (m *model) loadSelectedDetails(row commands.Entry, selected bool) tea.Cmd {

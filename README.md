@@ -47,3 +47,5 @@ Use only trusted Brewfiles in Maintenance. Homebrew executes them as Ruby.
 Run `go test -race ./...` and `go vet ./...`. See [AGENTS.md](AGENTS.md) for repo
 conventions and macOS build commands.
 The demo uses sample Homebrew data. See the [recording script](docs/demo/record.py) to replay it.
+
+Discover ranks packages by Homebrew’s 30-day installation counts when analytics are available. Installed formula details show disk usage for all installed versions.
