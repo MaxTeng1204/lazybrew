@@ -100,8 +100,8 @@ func PlainOutput(s string) string {
 		switch {
 		case r == '\t':
 			return ' '
-		case r == '\n':
-			return r
+		case r == '\n' || r == '\r':
+			return '\n'
 		case unicode.IsControl(r):
 			return -1
 		default:
@@ -235,10 +235,13 @@ func OutdatedEntries(path string) ([]Entry, error) {
 	var inventory struct{ Formulae, Casks []outdated }
 	err := readJSON(context.Background(), path, &inventory, "outdated", "--json=v2")
 	var rows []Entry
-	for kind, packages := range map[string][]outdated{Formula: inventory.Formulae, Cask: inventory.Casks} {
-		for _, p := range packages {
+	for _, group := range []struct {
+		kind     string
+		packages []outdated
+	}{{Formula, inventory.Formulae}, {Cask, inventory.Casks}} {
+		for _, p := range group.packages {
 			if ValidIdentifier(p.Name, 1, 3) {
-				rows = append(rows, Entry{Name: p.Name, Kind: kind, Version: strings.Join(p.Installed, ", "),
+				rows = append(rows, Entry{Name: p.Name, Kind: group.kind, Version: strings.Join(p.Installed, ", "),
 					Latest: p.Current, Installed: true, Pinned: p.Pinned})
 			}
 		}

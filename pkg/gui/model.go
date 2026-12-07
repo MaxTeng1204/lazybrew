@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/table"
 	"charm.land/bubbles/v2/textinput"
@@ -113,6 +114,7 @@ type model struct {
 	cancelCommand  context.CancelFunc
 	commandInput   chan string
 	commandLog     string
+	logCleaner     commandLogCleaner
 }
 
 func NewModel(brew string) model {
@@ -383,6 +385,7 @@ func (m *model) showOutput(title, body string) {
 func (m *model) runCommand(a action) tea.Cmd {
 	m.pending = a
 	m.commandLog = ""
+	m.logCleaner = commandLogCleaner{}
 	m.logTitle = a.label
 	m.logView.SetContent(commands.ShowCommand(a.args))
 	m.logView.GotoBottom()
@@ -452,18 +455,25 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.notice = commands.PlainOutput(fmt.Sprintf("Could not send input: %v", msg.err))
 		cmd = m.command.read()
 	case commandOutput:
+		cmd = m.command.read()
+		output := m.logCleaner.clean(string(msg))
+		if output == "" {
+			break
+		}
 		follow := m.logView.AtBottom()
-		m.commandLog += string(msg)
+		m.commandLog += output
 		// shortcut: retain the latest 256 KiB, add disk-backed history if full build logs are needed.
 		if len(m.commandLog) > commandLogLimit {
-			m.commandLog = m.commandLog[len(m.commandLog)-commandLogLimit:]
+			start := len(m.commandLog) - commandLogLimit
+			for !utf8.RuneStart(m.commandLog[start]) {
+				start++
+			}
+			m.commandLog = m.commandLog[start:]
 		}
-		body := commands.PlainOutput(strings.ReplaceAll(strings.ReplaceAll(m.commandLog, "\r\n", "\n"), "\r", "\n"))
-		m.logView.SetContent(commands.ShowCommand(m.pending.args) + "\n\n" + body)
+		m.logView.SetContent(commands.ShowCommand(m.pending.args) + "\n\n" + m.commandLog)
 		if follow {
 			m.logView.GotoBottom()
 		}
-		cmd = m.command.read()
 	case commandFinished:
 		follow := m.logView.AtBottom()
 		m.running = false
@@ -485,9 +495,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = m.refreshAfterCommand()
 		}
 	case tea.PasteMsg:
-		if m.running {
+		switch {
+		case m.running && m.fitsTerminal():
 			m.writeCommand(msg.Content)
-		} else if m.mode == inputMode {
+		case !m.running && m.mode == inputMode:
+			if m.inputKind == fileInput && !validBrewfilePath(msg.Content) {
+				m.inputError = "Enter a file path without control characters."
+				break
+			}
 			m.input, cmd = m.input.Update(msg)
 			m.applyFilter()
 		}
@@ -553,6 +568,9 @@ func (m *model) loadSelectedDetails(row commands.Entry, selected bool) tea.Cmd {
 func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	key := msg.String()
 	if m.running {
+		if !m.fitsTerminal() && key != "ctrl+c" {
+			return nil
+		}
 		switch key {
 		case "ctrl+c":
 			if m.command == nil {

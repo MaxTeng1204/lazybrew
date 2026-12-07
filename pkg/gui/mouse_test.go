@@ -354,3 +354,32 @@ func TestListScrollClampsAfterFilteringAndResizing(t *testing.T) {
 		t.Fatal("switching tabs should reset the list scroll position")
 	}
 }
+
+func TestClickSwitchesBetweenRightPanes(t *testing.T) {
+	for _, size := range [][2]int{{44, 14}, {70, 24}, {100, 30}} {
+		m := NewModel("/unused/brew")
+		m.resize(size[0], size[1])
+		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula}}})
+		m.logTitle = "Package information"
+		m.logView.SetContent("previous output")
+		m.focusCommandLog()
+		m.resize(m.width, m.height)
+		for _, wantLog := range []bool{false, true} {
+			l := m.layout(len(m.footer()))
+			x, y := 2, l.detailTop()
+			if l.wide {
+				x += l.left
+			}
+			if wantLog {
+				y += l.detailHeight
+			}
+			m = click(m, x, y)
+			if wantLog && !m.commandFocused() || !wantLog && !m.focusedDetails() {
+				t.Fatalf("at %v clicking the right pane did not switch focus", size)
+			}
+			if m.logView.GetContent() != "previous output" {
+				t.Fatal("switching focus should preserve the completed log")
+			}
+		}
+	}
+}

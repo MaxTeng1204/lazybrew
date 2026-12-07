@@ -124,3 +124,31 @@ printf '%s\n' '{"formulae":[{"name":"tool","dependencies":["lib"],"installed":`+
 		})
 	}
 }
+
+func TestValidIdentifier(t *testing.T) {
+	for _, name := range []string{"node@22", "acme/tools/editor", "c++"} {
+		if !ValidIdentifier(name, 1, 3) {
+			t.Errorf("rejected package identifier %q", name)
+		}
+	}
+	for _, name := range []string{"", "some name", "acme//editor", "acme/tools", "acme/tools/../editor"} {
+		if ValidIdentifier(name, 1, 3) {
+			t.Errorf("accepted invalid package identifier %q", name)
+		}
+	}
+}
+
+func TestShowCommandQuotesPreviewArguments(t *testing.T) {
+	args := []string{"bundle", "check", "--file=My Team's Brewfile", ""}
+	want := "brew bundle check '--file=My Team'\"'\"'s Brewfile' ''"
+	if got := ShowCommand(args); got != want {
+		t.Fatalf("command preview = %q, want %q", got, want)
+	}
+}
+
+func TestPlainOutputNormalizesAndStripsControlSequences(t *testing.T) {
+	input := "🍺\tready\r\n\x1b[32mgreen\x1b[0m\rnext\x1b]0;title\x07\x00"
+	if got := PlainOutput(input); got != "🍺 ready\ngreen\nnext" {
+		t.Fatalf("plain output = %q", got)
+	}
+}

@@ -300,3 +300,71 @@ func TestCommandBatchesOutputBeforeCompletion(t *testing.T) {
 		t.Fatal("interactive prompt was not flushed")
 	}
 }
+
+func TestHiddenRunningCommandAcceptsOnlyInterrupt(t *testing.T) {
+	m := NewModel("/unused/brew")
+	start := m.runCommand(inspect("", "", "Test command", "info"))
+	m = updateModel(m, tea.WindowSizeMsg{Width: minTerminalWidth - 1, Height: minTerminalHeight})
+	if screen := m.render(); !strings.Contains(screen, "Ctrl+C stop") || strings.Contains(screen, "q quit") {
+		t.Fatalf("wrong resize instruction for a running command: %q", screen)
+	}
+	for _, msg := range []tea.Msg{
+		tea.KeyPressMsg{Code: 'q', Text: "q"},
+		tea.KeyPressMsg{Code: tea.KeyEnter},
+		tea.PasteMsg{Content: "text"},
+	} {
+		next, cmd := m.Update(msg)
+		m = next.(model)
+		if cmd != nil || len(m.commandInput) != 0 {
+			t.Fatalf("hidden command accepted input from %T", msg)
+		}
+	}
+	m = updateModel(m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if msg, ok := start().(commandFinished); !ok || !errors.Is(msg.err, context.Canceled) {
+		t.Fatalf("hidden command should still be interruptible: %+v", msg)
+	}
+}
+
+func TestCommandInput(t *testing.T) {
+	cases := []struct {
+		name string
+		key  tea.KeyPressMsg
+		want string
+	}{
+		{"text", tea.KeyPressMsg{Code: 'é', Text: "é"}, "é"},
+		{"enter", tea.KeyPressMsg{Code: tea.KeyEnter}, "\r"},
+		{"backspace", tea.KeyPressMsg{Code: tea.KeyBackspace}, "\x7f"},
+		{"left", tea.KeyPressMsg{Code: tea.KeyLeft}, "\x1b[D"},
+		{"control", tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl}, "\x04"},
+		{"alt printable", tea.KeyPressMsg{Code: 'b', Mod: tea.ModAlt}, "\x1bb"},
+		{"alt shifted", tea.KeyPressMsg{Code: 'f', ShiftedCode: 'F', Mod: tea.ModAlt | tea.ModShift}, "\x1bF"},
+		{"alt special", tea.KeyPressMsg{Code: tea.KeyF1, Mod: tea.ModAlt}, ""},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := commandInput(tt.key); got != tt.want {
+				t.Fatalf("input = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCommandLogTrimsCleanUTF8(t *testing.T) {
+	m := NewModel("/unused/brew")
+	m.runCommand(inspect("", "", "Test output", "info"))
+	m.command = &commandSession{}
+	m = updateModel(m, commandOutput("🍺"[:2]))
+	m = updateModel(m, commandOutput("🍺"[2:]+"\r"))
+	m = updateModel(m, commandOutput("\nnext\x1b]0;"))
+	m = updateModel(m, commandOutput("title\x1b\\\tend"))
+	if m.commandLog != "🍺\nnext end" {
+		t.Fatalf("split terminal output was damaged: %q", m.commandLog)
+	}
+	body := strings.Repeat(strings.Repeat("x", 63)+"\n", commandLogLimit/64)
+	body = body[:commandLogLimit-2]
+	m = updateModel(m, commandOutput("🍺"+body+"\x1b[32m"))
+	m = updateModel(m, commandOutput("y\x1b[0m"))
+	if len(m.commandLog) > commandLogLimit || m.commandLog != body+"y" {
+		t.Fatalf("trimmed log contains a partial rune or ANSI sequence: length=%d", len(m.commandLog))
+	}
+}

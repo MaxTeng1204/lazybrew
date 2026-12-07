@@ -51,11 +51,12 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		return nil
 	}
 	top := layout.detailTop()
-	if m.mode == browseMode && (!layout.wide || msg.X >= layout.left) && msg.Y >= top {
+	if (!layout.wide || msg.X >= layout.left) && msg.Y >= top {
 		switch {
-		case msg.Y < top+layout.detailHeight:
+		case msg.Y < top+layout.detailHeight && (m.mode == browseMode || m.commandFocused()):
 			m.focusDetails()
-		case msg.Y < top+layout.detailHeight+layout.commandHeight:
+		case msg.Y >= top+layout.detailHeight && msg.Y < top+layout.detailHeight+layout.commandHeight &&
+			(m.mode == browseMode || m.focusedDetails()):
 			m.focusCommandLog()
 		default:
 			return nil

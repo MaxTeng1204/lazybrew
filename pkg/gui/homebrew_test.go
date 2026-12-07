@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/MaxTeng1204/lazybrew/pkg/commands"
 )
 
@@ -160,4 +162,89 @@ esac
 			t.Fatalf("package info lost the explicit tap: %v", actions[0].args)
 		}
 	}
+}
+
+func TestBrewfileConfirmationAndInput(t *testing.T) {
+	for _, verb := range []string{"dump", "check", "install"} {
+		t.Run(verb, func(t *testing.T) {
+			m := NewModel("/unused/brew")
+			m.choose(prompt(change("", "", "Bundle", "bundle", verb), fileInput))
+			m = updateModel(m, tea.PasteMsg{Content: "first\nsecond"})
+			if m.inputError == "" || m.input.Value() != "" {
+				t.Fatal("a pasted path with control characters must be rejected before the text input normalizes it")
+			}
+			m.input.SetValue("-")
+			m.submitInput()
+			if m.mode != inputMode || m.inputError == "" {
+				t.Fatal("a standard input/output path must be rejected")
+			}
+			m.input.SetValue("")
+			m.submitInput()
+			if m.mode != confirmMode || !slices.Equal(m.pending.args, []string{"bundle", verb, "--file=Brewfile"}) {
+				t.Fatalf("empty input should confirm the default path, got %v", m.pending.args)
+			}
+			if got := strings.Contains(m.output.GetContent(), "Homebrew executes it as Ruby"); got != (verb != "dump") {
+				t.Fatalf("unexpected Brewfile warning for %s: %q", verb, m.output.GetContent())
+			}
+		})
+	}
+}
+
+func TestTapInputRejectsInvalidNames(t *testing.T) {
+	for _, name := range []string{"just-a-name", "owner//tap", "owner/tap/extra", "owner/tap name"} {
+		m := NewModel("/unused/brew")
+		m.choose(prompt(change("n", "add tap", "Add tap", "tap"), tapInput))
+		m.input.SetValue(name)
+		m.submitInput()
+		if m.mode != inputMode || m.inputError == "" {
+			t.Errorf("invalid tap %q reached confirmation", name)
+		}
+	}
+}
+
+func TestOutdatedCaskActionsRequireInstalledInventory(t *testing.T) {
+	const qualified = "acme/tools/editor"
+	brew := fakeBrew(t, `
+case "$*" in
+  'info --json=v2 --installed')
+    printf '%s\n' '{"casks":[{"token":"editor","full_token":"acme/tools/editor","installed":"1.0"}]}' ;;
+  'outdated --json=v2')
+    printf '%s\n' '{"casks":[{"name":"editor","installed_versions":["1.0"],"current_version":"2.0"}]}' ;;
+  *) exit 2 ;;
+esac
+`)
+	m := NewModel(brew)
+	m = updateModel(m, m.switchPage(outdatedPage)())
+	assertBlocked := func(m model) {
+		t.Helper()
+		for _, action := range m.actions() {
+			if slices.Contains(action.args, "editor") {
+				t.Fatalf("action exposed an unqualified cask: %v", action.args)
+			}
+		}
+		if _, body := m.summary(80); !strings.Contains(body, "Reload the installed inventory") {
+			t.Fatalf("missing reload instructions: %q", body)
+		}
+	}
+	assertBlocked(m)
+	m = updateModel(m, pageLoaded{page: installedPage, err: os.ErrNotExist})
+	assertBlocked(m)
+	next, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+	m = next.(model)
+	if cmd == nil {
+		t.Fatal("Ctrl+R should retry the installed inventory and outdated pages")
+	}
+	batch, ok := cmd().(tea.BatchMsg)
+	if !ok || len(batch) != 2 {
+		t.Fatal("Ctrl+R should retry the installed inventory and outdated pages")
+	}
+	for _, read := range batch {
+		m = updateModel(m, read())
+	}
+	for _, action := range m.actions() {
+		if slices.Equal(action.args, []string{"uninstall", "--cask", qualified}) {
+			return
+		}
+	}
+	t.Fatal("the refreshed cask should be manageable by its tap-qualified name")
 }
