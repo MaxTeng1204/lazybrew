@@ -57,6 +57,7 @@ const helpText = `Navigate
   D                    Show installed dependents of a formula
   Left click           Switch tabs, select rows, or focus a pane
   Mouse wheel          Scroll the list, details, or command output under the pointer
+  Ctrl+O               Focus Details
   o                    Focus the command log
   /                    Filter the current list on any tab
   Ctrl+F               Search the Homebrew catalog from any tab
@@ -163,8 +164,12 @@ func (m *model) resize(width, height int) {
 		m.output.SetWidth(width - 4)
 		m.output.SetHeight(height - 4)
 	}
+	follow := m.running && m.logView.AtBottom()
 	m.logView.SetWidth(layout.right - 4)
 	m.logView.SetHeight(layout.commandHeight - 2)
+	if follow {
+		m.logView.GotoBottom()
+	}
 	if m.command != nil {
 		if err := m.command.resize(m.logView.Width(), m.logView.Height()); err != nil {
 			m.notice = commands.PlainOutput(fmt.Sprintf("Could not resize command terminal: %v", err))
@@ -333,6 +338,11 @@ func (m model) footer() []string {
 			used += size
 		}
 		lines = append(lines, line)
+	}
+	// Reserve three rows per pane: two borders and one content line.
+	maxRows := max(minTerminalHeight, m.height) - 3 - 2*3
+	if len(lines) > maxRows {
+		return append(lines[:maxRows-1], " "+m.theme.highlight().Render("Tab")+" tabs  "+m.theme.highlight().Render("↑/↓")+" move  "+m.theme.highlight().Render("?")+" help  "+m.theme.highlight().Render("q")+" quit")
 	}
 	return lines
 }

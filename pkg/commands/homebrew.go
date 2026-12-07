@@ -121,8 +121,8 @@ func ShowCommand(args []string) string {
 	return strings.Join(words, " ")
 }
 
-func readBrew(path string, args ...string) (string, string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+func readBrew(parent context.Context, path string, args ...string) (string, string, error) {
+	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.WaitDelay = 2 * time.Second
@@ -140,8 +140,8 @@ func readBrew(path string, args ...string) (string, string, error) {
 	return output, warnings, nil
 }
 
-func readJSON[T any](path string, result *T, args ...string) error {
-	output, stderr, err := readBrew(path, args...)
+func readJSON[T any](ctx context.Context, path string, result *T, args ...string) error {
+	output, stderr, err := readBrew(ctx, path, args...)
 	if err != nil {
 		return errors.Join(err, stderrError(stderr))
 	}
@@ -160,7 +160,7 @@ func stderrError(stderr string) error {
 
 func InstalledEntries(path string) ([]Entry, error) {
 	var inventory brewInventory
-	err := readJSON(path, &inventory, "info", "--json=v2", "--installed")
+	err := readJSON(context.Background(), path, &inventory, "info", "--json=v2", "--installed")
 	var rows []Entry
 	for _, f := range inventory.Formulae {
 		name := f.FullName
@@ -204,11 +204,15 @@ func formulaVersion(stable string, revision int) string {
 }
 
 func ReadPackageDetails(path string, row Entry) (*PackageDetails, string) {
+	return ReadPackageDetailsContext(context.Background(), path, row)
+}
+
+func ReadPackageDetailsContext(ctx context.Context, path string, row Entry) (*PackageDetails, string) {
 	if !ValidIdentifier(row.Name, 1, 3) || (row.Kind != Formula && row.Kind != Cask) {
 		return &PackageDetails{Unavailable: true}, ""
 	}
 	var inventory brewInventory
-	if err := readJSON(path, &inventory, "info", "--json=v2", "--"+strings.ToLower(row.Kind), "--", row.Name); err == nil {
+	if err := readJSON(ctx, path, &inventory, "info", "--json=v2", "--"+strings.ToLower(row.Kind), "--", row.Name); err == nil {
 		if row.Kind == Formula && len(inventory.Formulae) == 1 {
 			f := inventory.Formulae[0]
 			return &f.PackageDetails, formulaVersion(f.Versions.Stable, f.Revision)
@@ -229,7 +233,7 @@ func OutdatedEntries(path string) ([]Entry, error) {
 		Pinned    bool
 	}
 	var inventory struct{ Formulae, Casks []outdated }
-	err := readJSON(path, &inventory, "outdated", "--json=v2")
+	err := readJSON(context.Background(), path, &inventory, "outdated", "--json=v2")
 	var rows []Entry
 	for kind, packages := range map[string][]outdated{Formula: inventory.Formulae, Cask: inventory.Casks} {
 		for _, p := range packages {
@@ -247,7 +251,7 @@ func ServiceEntries(path string) ([]Entry, error) {
 		Name, Status, User, File string
 		ExitCode                 *int `json:"exit_code"`
 	}
-	err := readJSON(path, &services, "services", "list", "--json")
+	err := readJSON(context.Background(), path, &services, "services", "list", "--json")
 	var rows []Entry
 	for _, s := range services {
 		if !ValidIdentifier(s.Name, 1, 3) {
@@ -269,7 +273,7 @@ func ServiceEntries(path string) ([]Entry, error) {
 }
 
 func TapEntries(path string) ([]Entry, error) {
-	output, stderr, err := readBrew(path, "tap")
+	output, stderr, err := readBrew(context.Background(), path, "tap")
 	var rows []Entry
 	for name := range strings.Lines(output) {
 		name = strings.TrimSpace(name)
@@ -297,7 +301,7 @@ func SearchEntries(path, query string) ([]Entry, error) {
 	var group sync.WaitGroup
 	for i, kind := range []string{Formula, Cask} {
 		group.Go(func() {
-			output, stderr, err := readBrew(path, "search", "--"+strings.ToLower(kind), "--", query)
+			output, stderr, err := readBrew(context.Background(), path, "search", "--"+strings.ToLower(kind), "--", query)
 			if err != nil {
 				if !strings.Contains("\n"+stderr, "\nError: No formulae or casks found for ") {
 					errs[i] = errors.Join(err, stderrError(stderr))
