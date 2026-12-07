@@ -16,6 +16,8 @@ import (
 const (
 	minTerminalWidth  = 44
 	minTerminalHeight = 14
+	appHeading        = " LAZYBREW "
+	searchHint        = " Ctrl+F"
 )
 
 var heading = lipgloss.NewStyle().Bold(true)
@@ -55,12 +57,12 @@ const helpText = `Navigate
   Enter                Inspect a row or open a Maintenance command
   d                    Show the package dependency tree
   D                    Show installed dependents of a formula
-  Left click           Switch tabs, select rows, or focus a pane
+  Left click           Focus search, switch tabs, select rows, or focus a pane
   Mouse wheel          Scroll the list, details, or command output under the pointer
   Ctrl+O               Focus Details
   o                    Focus the command log
   /                    Filter the current list on any tab
-  Ctrl+F               Search the Homebrew catalog from any tab
+  Ctrl+F               Focus the Homebrew search bar from any tab
   Ctrl+R               Reload the current listing
   ?                    Open or close keyboard help
   e                    Read a listing error
@@ -102,7 +104,7 @@ type layout struct {
 func (m model) layout(footerRows int) layout {
 	height := max(minTerminalHeight, m.height) - 3 - footerRows
 	width := max(minTerminalWidth, m.width)
-	showList := m.mode == browseMode || m.mode == helpMode || m.mode == confirmMode || m.commandFocused()
+	showList := m.mode == browseMode || m.mode == helpMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused()
 	l := layout{left: width, right: width, detailHeight: height}
 	// Three stacked panes need space for borders, titles, and content.
 	if width >= 76 || (showList && height < 13) {
@@ -152,7 +154,11 @@ func (m *model) resize(width, height int) {
 	m.table.SetHeight(max(2, layout.listHeight-2))
 	m.table.SetCursor(m.table.Cursor())
 	m.keepSelectionVisible()
-	m.input.SetWidth(layout.right - 7)
+	if m.searchFocused() {
+		m.input.SetWidth(m.searchWidth() - len(m.input.Prompt))
+	} else {
+		m.input.SetWidth(layout.right - 7)
+	}
 	outputHeight := layout.detailHeight
 	m.output.SetWidth(layout.right - 4)
 	if m.mode == confirmMode {
@@ -223,6 +229,24 @@ func (m model) tabs() []string {
 	return tabs
 }
 
+func (m model) searchWidth() int {
+	return m.width - len(appHeading) - len(" []") - len(searchHint)
+}
+
+func (m model) searchBar() string {
+	field := "Search Homebrew…"
+	if m.searchFocused() {
+		field = m.input.View()
+	} else if query := m.pages[discoverPage].query; query != "" {
+		field = "Search › " + query
+	}
+	width := m.searchWidth()
+	field = ansi.Truncate(field, width, "…")
+	edge := m.theme.highlight()
+	return " " + edge.Render("[") + field + strings.Repeat(" ", width-ansi.StringWidth(field)) +
+		edge.Render("]") + edge.Render(searchHint)
+}
+
 func (m model) render() string {
 	if !m.fitsTerminal() {
 		sizeHint := fmt.Sprintf("Resize to %d×%d", minTerminalWidth, minTerminalHeight)
@@ -245,10 +269,10 @@ func (m model) render() string {
 	}
 	footer := m.footer()
 	layout := m.layout(len(footer))
-	top := heading.Foreground(m.theme.gold).Render(" LAZYBREW ") + " Homebrew package manager"
+	top := heading.Foreground(m.theme.gold).Render(appHeading) + m.searchBar()
 
 	detailTitle, detail := m.detailView(layout, layout.detailHeight)
-	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused()
+	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused() && !m.searchFocused()
 	right := m.panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused)
 	title, log := "Command log", "No commands run yet."
 	switch {
@@ -275,7 +299,9 @@ func (m model) render() string {
 	}
 
 	notice := m.notice
-	if err := m.pages[m.page].err; err != nil {
+	if m.searchFocused() && m.inputError != "" {
+		notice = m.inputError
+	} else if err := m.pages[m.page].err; err != nil {
 		notice = "Homebrew reported an error · e details · Ctrl+R retry"
 	} else if m.pages[m.page].loading {
 		notice = "Loading " + strings.ToLower(pageNames[m.page]) + "…  " + notice
@@ -312,7 +338,7 @@ func (m model) footer() []string {
 		if len(keys) > 0 {
 			groups = append(groups, keys)
 		}
-		keys = []shortcut{{"Tab", "tabs"}, {"↑/↓", "move"}, {"/", "filter"}, {"Ctrl+F", "search"}}
+		keys = []shortcut{{"Tab", "tabs"}, {"↑/↓", "move"}, {"/", "filter"}}
 		if m.page != maintenancePage {
 			keys = append(keys, shortcut{"Ctrl+R", "reload"})
 		}
@@ -393,7 +419,7 @@ func (m model) listView() (string, string) {
 	case state.err != nil:
 		return title, "Press e for error details."
 	case m.page == discoverPage && state.query == "":
-		return title, "Ctrl+F to search the catalog."
+		return title, "No catalog search yet."
 	case state.filter != "":
 		return title, "No rows match the filter."
 	case m.page == outdatedPage:
@@ -406,7 +432,7 @@ func (m model) listView() (string, string) {
 func (m model) detailView(l layout, height int) (string, string) {
 	width := l.right - 4
 	switch {
-	case m.mode == browseMode || m.mode == confirmMode || m.commandFocused():
+	case m.mode == browseMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused():
 		title, body := m.summary(width)
 		lines := strings.Split(body, "\n")
 		offset := detailScrollOffset(m.detailOffset, len(lines), height)
@@ -416,8 +442,6 @@ func (m model) detailView(l layout, height int) (string, string) {
 		switch m.inputKind {
 		case filterInput:
 			title = "Filter " + strings.ToLower(pageNames[m.page])
-		case searchInput:
-			title = "Search formulae and casks"
 		default:
 			title = m.pending.label
 		}

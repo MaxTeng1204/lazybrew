@@ -176,6 +176,14 @@ func (m *model) choose(a action) tea.Cmd {
 	return nil
 }
 
+func (m model) searchFocused() bool {
+	return m.mode == inputMode && m.inputKind == searchInput
+}
+
+func (m *model) openSearch() tea.Cmd {
+	return tea.Batch(m.switchPage(discoverPage), m.openInput(searchInput))
+}
+
 func (m *model) openInput(kind inputKind) tea.Cmd {
 	m.mode, m.inputKind, m.inputError = inputMode, kind, ""
 	m.input.SetValue("")
