@@ -225,7 +225,11 @@ func (m model) tabs() []string {
 
 func (m model) render() string {
 	if !m.fitsTerminal() {
-		message := fmt.Sprintf("Resize to %d×%d · q quit", minTerminalWidth, minTerminalHeight)
+		sizeHint := fmt.Sprintf("Resize to %d×%d", minTerminalWidth, minTerminalHeight)
+		message := sizeHint + " · q quit"
+		if m.running {
+			message = "Ctrl+C stop · " + sizeHint
+		}
 		return ansi.Truncate(message, m.width, "…")
 	}
 	if m.mode == helpMode {

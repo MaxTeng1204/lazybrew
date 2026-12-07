@@ -9,8 +9,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 )
@@ -174,7 +176,57 @@ func commandInput(msg tea.KeyPressMsg) string {
 		return "\x1b[3~"
 	}
 	if msg.Mod&tea.ModAlt != 0 {
-		return "\x1b" + msg.Text
+		text := msg.Text
+		if text == "" {
+			key := msg.Code
+			if msg.ShiftedCode != 0 {
+				key = msg.ShiftedCode
+			}
+			if !unicode.IsPrint(key) {
+				return ""
+			}
+			text = string(key)
+		}
+		return "\x1b" + text
 	}
 	return msg.Text
+}
+
+// The parser keeps escape and UTF-8 state between output batches.
+type commandLogCleaner struct {
+	parser *ansi.Parser
+	skipLF bool
+}
+
+func (c *commandLogCleaner) clean(input string) string {
+	if c.parser == nil {
+		c.parser = ansi.NewParser()
+		// Escape payloads are discarded, so keep only the parser's state.
+		c.parser.SetDataSize(1)
+	}
+	var text strings.Builder
+	text.Grow(len(input))
+	c.parser.SetHandler(ansi.Handler{
+		Print: func(r rune) {
+			c.skipLF = false
+			if !unicode.IsControl(r) {
+				text.WriteRune(r)
+			}
+		},
+		Execute: func(b byte) {
+			switch {
+			case b == '\n' && c.skipLF:
+			case b == '\r' || b == '\n':
+				text.WriteByte('\n')
+			case b == '\t':
+				text.WriteByte(' ')
+			}
+			c.skipLF = b == '\r'
+		},
+	})
+	for i := range len(input) {
+		c.parser.Advance(input[i])
+	}
+	c.parser.SetHandler(ansi.Handler{})
+	return text.String()
 }

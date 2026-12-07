@@ -35,7 +35,9 @@ Press **Ctrl+F**, type `ripgrep`, and hit **Enter**. Select a result and press
 and **?** to see available shortcuts. The focused pane has an underlined title
 in its border. On an installed formula, **d** shows its dependency tree and
 **D** shows its installed dependents. Press **Ctrl+O** to focus and scroll
-Details, then **Esc** to return.
+Details, then **Esc** to return. You can also click between Details and the
+completed Command log. If a running command is hidden after resizing,
+**Ctrl+C** can still interrupt it.
 
 Use only trusted Brewfiles in Maintenance. Homebrew executes them as Ruby.
 

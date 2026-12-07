@@ -226,7 +226,7 @@ func (m *model) submitInput() tea.Cmd {
 			return nil
 		}
 	case fileInput:
-		if commands.PlainOutput(value) != value || strings.Contains(value, "\n") {
+		if !validBrewfilePath(value) {
 			m.inputError = "Enter a file path without control characters."
 			return nil
 		}
@@ -244,6 +244,10 @@ func (m *model) submitInput() tea.Cmd {
 	a.args = append(slices.Clone(a.args), value)
 	m.closeInput()
 	return m.choose(a)
+}
+
+func validBrewfilePath(path string) bool {
+	return commands.PlainOutput(path) == path && !strings.Contains(path, "\n")
 }
 
 func (m *model) closeInput() {
