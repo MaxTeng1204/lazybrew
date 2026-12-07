@@ -1,0 +1,38 @@
+#!/bin/sh
+
+case "$*" in
+    "info --json=v2 --installed")
+        cat <<'JSON'
+{
+  "formulae": [
+    {
+      "name": "libarchive", "full_name": "libarchive", "desc": "Multi-format archive library",
+      "homepage": "https://libarchive.org/", "license": "BSD-2-Clause", "tap": "homebrew/core",
+      "versions": {"stable": "3.8.1"}, "dependencies": ["zstd"],
+      "installed": [{"version": "3.8.1", "installed_on_request": true}]
+    },
+    {
+      "name": "rsync", "full_name": "rsync", "desc": "Fast incremental file transfer",
+      "homepage": "https://rsync.samba.org/", "license": "GPL-3.0-or-later", "tap": "homebrew/core",
+      "versions": {"stable": "3.4.1"}, "dependencies": ["zstd"],
+      "installed": [{"version": "3.4.1", "installed_on_request": true}]
+    },
+    {
+      "name": "zstd", "full_name": "zstd", "desc": "Fast lossless compression",
+      "homepage": "https://facebook.github.io/zstd/", "license": "BSD-3-Clause", "tap": "homebrew/core",
+      "versions": {"stable": "1.5.7"},
+      "installed": [{"version": "1.5.7", "installed_on_request": false}]
+    }
+  ],
+  "casks": []
+}
+JSON
+        ;;
+    "uses --installed zstd")
+        printf '%s\n' libarchive rsync
+        ;;
+    *)
+        printf '%s\n' 'Command unavailable in the demo fixture' >&2
+        exit 1
+        ;;
+esac
