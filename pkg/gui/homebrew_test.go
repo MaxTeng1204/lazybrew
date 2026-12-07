@@ -80,7 +80,7 @@ esac
 	m := NewModel(brew)
 	m.switchPage(discoverPage)
 	m.pages[discoverPage].query = "new"
-	updated, fetch := m.Update(pageLoaded{page: discoverPage, rows: []commands.Entry{{Name: "acme/tools/new", Kind: commands.Formula}}})
+	updated, fetch := m.Update(pageLoaded{page: discoverPage, request: m.pages[discoverPage].request, rows: []commands.Entry{{Name: "acme/tools/new", Kind: commands.Formula}}})
 	m = updated.(model)
 	if fetch == nil || m.detailsRequest == nil {
 		t.Fatal("Discover should queue metadata for the selected package")

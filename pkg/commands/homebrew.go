@@ -291,6 +291,9 @@ func TapEntries(path string) ([]Entry, error) {
 }
 
 func SearchEntries(path, query string) ([]Entry, error) {
+	if query == "" {
+		query = "/.*/"
+	}
 	qualified := ValidIdentifier(query, 3)
 	repository := ""
 	if qualified {

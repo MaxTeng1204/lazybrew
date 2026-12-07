@@ -59,6 +59,8 @@ type discoverResult struct {
 	rows  []commands.Entry
 }
 
+type discoverSearchDue struct{ request uint64 }
+
 type pageLoaded struct {
 	page    page
 	request uint64
@@ -101,6 +103,7 @@ type model struct {
 	mode           mode
 	inputKind      inputKind
 	previousFilter string
+	previousSearch string
 	inputError     string
 	pending        action
 	gPending       bool
@@ -193,7 +196,7 @@ func sameEntry(a, b commands.Entry) bool {
 
 func (m *model) load(p page) tea.Cmd {
 	state := &m.pages[p]
-	if p == maintenancePage || (p == discoverPage && state.query == "") {
+	if p == maintenancePage {
 		return nil
 	}
 	m.sequence++
@@ -423,10 +426,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setTheme(msg)
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
+	case discoverSearchDue:
+		if m.pages[discoverPage].request == msg.request {
+			cmd = m.searchDiscover()
+		}
 	case pageLoaded:
 		state := &m.pages[msg.page]
 		if state.request == msg.request {
-			if msg.page == discoverPage && state.query != "" && msg.err == nil {
+			if msg.page == discoverPage && msg.err == nil {
 				m.forgetDiscoverResult(state.query)
 				if len(m.discoverCache) == discoverCacheLimit {
 					m.discoverCache = slices.Delete(m.discoverCache, 0, 1)
@@ -505,6 +512,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.input, cmd = m.input.Update(msg)
 			m.applyFilter()
+			cmd = tea.Batch(cmd, m.liveDiscoverSearch())
 		}
 	case tea.KeyPressMsg:
 		cmd = m.handleKey(msg)
@@ -516,6 +524,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.mode == inputMode {
 			m.input, cmd = m.input.Update(msg)
 			m.applyFilter()
+			cmd = tea.Batch(cmd, m.liveDiscoverSearch())
 		}
 	}
 	if current, _ := m.selected(); m.page != previousPage || current != previousEntry {
@@ -616,6 +625,12 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case inputMode:
 		switch key {
 		case "esc":
+			if m.inputKind == searchInput {
+				m.input.SetValue(m.previousSearch)
+				cmd := m.liveDiscoverSearch()
+				m.closeInput()
+				return cmd
+			}
 			if m.inputKind == filterInput {
 				m.pages[m.page].filter = m.previousFilter
 				m.syncTable(true)
@@ -627,6 +642,7 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			var cmd tea.Cmd
 			m.input, cmd = m.input.Update(msg)
 			m.applyFilter()
+			cmd = tea.Batch(cmd, m.liveDiscoverSearch())
 			return cmd
 		}
 	case confirmMode:
@@ -666,6 +682,23 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.browseKey(msg)
 	}
 	return nil
+}
+
+func (m *model) liveDiscoverSearch() tea.Cmd {
+	if m.inputKind != searchInput {
+		return nil
+	}
+	state := &m.pages[discoverPage]
+	query := strings.TrimSpace(m.input.Value())
+	if state.query == query {
+		return nil
+	}
+	m.sequence++
+	state.query, state.request, state.loading, state.err = query, m.sequence, true, nil
+	request := state.request
+	return tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg {
+		return discoverSearchDue{request: request}
+	})
 }
 
 func (m *model) applyFilter() {

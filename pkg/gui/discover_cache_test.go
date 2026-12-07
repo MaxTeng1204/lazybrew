@@ -159,3 +159,38 @@ func TestDiscoverCacheBound(t *testing.T) {
 		t.Fatal("the oldest Discover result should be evicted when the cache is full")
 	}
 }
+
+func TestDiscoverLoadsCatalogAndSearchesWhileTyping(t *testing.T) {
+	brew := fakeBrew(t, `
+[ "$1" = search ] || exit 2
+if [ "$4" = "/.*/" ]; then
+  printf '%s\n' git wget
+else
+  printf '%s\n' "$4"
+fi
+`)
+	m := NewModel(brew)
+	initial := m.switchPage(discoverPage)
+	m = runDiscoverSearch(t, m, initial)
+	if len(m.visible) != 4 {
+		t.Fatalf("initial catalog has %d entries, want 4", len(m.visible))
+	}
+	m.openInput(searchInput)
+	next, first := m.Update(tea.KeyPressMsg{Code: 'g', Text: "g"})
+	m = next.(model)
+	next, second := m.Update(tea.KeyPressMsg{Code: 'i', Text: "i"})
+	m = next.(model)
+	if first == nil || second == nil {
+		t.Fatal("typing should schedule a search")
+	}
+	next, stale := m.Update(first())
+	m = next.(model)
+	if stale != nil {
+		t.Fatal("an older scheduled search should not launch")
+	}
+	next, _ = m.Update(second())
+	m = next.(model)
+	if m.pages[discoverPage].query != "gi" || !m.pages[discoverPage].loading {
+		t.Fatal("latest input should determine the search")
+	}
+}

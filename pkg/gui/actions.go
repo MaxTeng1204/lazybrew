@@ -197,6 +197,7 @@ func (m *model) openInput(kind inputKind) tea.Cmd {
 		m.input.SetValue(m.previousFilter)
 		m.input.Placeholder = "Name, type, status, or version"
 	case searchInput:
+		m.previousSearch = m.pages[discoverPage].query
 		m.input.SetValue(m.pages[discoverPage].query)
 		m.input.Placeholder = "Package name or /regex/"
 	case packageInput:
@@ -217,8 +218,11 @@ func (m *model) submitInput() tea.Cmd {
 		m.closeInput()
 		return nil
 	case searchInput:
-		if value == "" {
-			m.inputError = "Enter a package name or pattern."
+		if m.pages[discoverPage].query == value {
+			m.closeInput()
+			if m.pages[discoverPage].err != nil {
+				return m.searchDiscover()
+			}
 			return nil
 		}
 		state := &m.pages[discoverPage]
