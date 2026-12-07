@@ -251,12 +251,11 @@ func (m model) searchBar() string {
 		field = "/ " + m.pages[discoverPage].query
 	} else if m.pages[m.page].filter != "" {
 		field = "/ " + m.pages[m.page].filter
-	} else {
-		field = strings.Repeat(" ", max(0, (m.width-5)/2)) + field
 	}
 	if m.searchHeight() == 1 {
 		return ansi.Truncate(field, m.width, "…")
 	}
+	field = strings.Repeat("\n", (m.searchHeight()-2)/2) + field
 	return m.panel("Search", field, m.width, m.searchHeight(), m.searchFocused())
 }
 
