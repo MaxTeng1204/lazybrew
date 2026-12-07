@@ -3,6 +3,10 @@
 What’s installed? What’s outdated? Why is this package even here? That’s a few
 `brew` commands before you’ve changed a thing.
 
+![Searching for ripgrep, viewing package details, and opening keyboard help in Lazybrew](docs/demo.gif)
+
+## Run it
+
 The idea is to give Homebrew the same keyboard-first workflow as
 [lazygit](https://github.com/jesseduffield/lazygit#elevator-pitch).
 
