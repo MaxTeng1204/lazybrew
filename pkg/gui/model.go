@@ -1,8 +1,10 @@
 package gui
 
 import (
+	"context"
+	"errors"
 	"fmt"
-	"io"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -94,6 +96,8 @@ type model struct {
 	running        bool
 	commandPane    bool
 	command        *commandSession
+	cancelCommand  context.CancelFunc
+	commandInput   chan string
 	commandLog     string
 }
 
@@ -316,14 +320,20 @@ func (m *model) runCommand(a action) tea.Cmd {
 	m.running = true
 	m.notice = "Running " + commands.ShowCommand(a.args) + "…"
 	layout := m.layout(len(m.footer()))
-	return startCommand(m.brew, slices.Clone(a.args), layout.right-4, layout.commandHeight-3)
+	ctx, cancel := context.WithCancel(context.Background())
+	m.cancelCommand = cancel
+	m.commandInput = make(chan string, 64)
+	return startCommand(ctx, m.commandInput, m.brew, slices.Clone(a.args), layout.right-4, layout.commandHeight-3)
 }
 
 func (m *model) writeCommand(input string) {
-	if m.command != nil && input != "" {
-		if _, err := io.WriteString(m.command.terminal, input); err != nil {
-			m.notice = commands.PlainOutput(fmt.Sprintf("Could not send input: %v", err))
-		}
+	if input == "" {
+		return
+	}
+	select {
+	case m.commandInput <- input:
+	default:
+		m.notice = "Command input is full. Wait for Homebrew, then retry."
 	}
 }
 
@@ -375,12 +385,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.command = msg.session
 		m.resize(m.width, m.height)
 		cmd = m.command.read()
+	case commandInputError:
+		m.notice = commands.PlainOutput(fmt.Sprintf("Could not send input: %v", msg.err))
+		cmd = m.command.read()
 	case commandOutput:
 		follow := m.logView.AtBottom()
 		m.commandLog += string(msg)
 		// shortcut: retain the latest 256 KiB, add disk-backed history if full build logs are needed.
-		if len(m.commandLog) > 256*1024 {
-			m.commandLog = m.commandLog[len(m.commandLog)-256*1024:]
+		if len(m.commandLog) > commandLogLimit {
+			m.commandLog = m.commandLog[len(m.commandLog)-commandLogLimit:]
 		}
 		body := commands.PlainOutput(strings.ReplaceAll(strings.ReplaceAll(m.commandLog, "\r\n", "\n"), "\r", "\n"))
 		m.logView.SetContent(commands.ShowCommand(m.pending.args) + "\n\n" + body)
@@ -392,6 +405,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		follow := m.logView.AtBottom()
 		m.running = false
 		m.command = nil
+		m.commandInput = nil
+		if m.cancelCommand != nil {
+			m.cancelCommand()
+			m.cancelCommand = nil
+		}
 		m.notice = "Completed  " + commands.ShowCommand(msg.args)
 		if msg.err != nil {
 			m.notice = commands.PlainOutput(fmt.Sprintf("Failed  %s (%v)", commands.ShowCommand(msg.args), msg.err))
@@ -440,6 +458,14 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	key := msg.String()
 	if m.running {
 		switch key {
+		case "ctrl+c":
+			if m.command == nil {
+				if m.cancelCommand != nil {
+					m.cancelCommand()
+				}
+			} else if err := m.command.interrupt(); err != nil && !errors.Is(err, os.ErrClosed) {
+				m.notice = commands.PlainOutput(fmt.Sprintf("Could not interrupt command: %v", err))
+			}
 		case "pgup", "pgdown", "home", "end":
 			if key == "home" {
 				m.logView.GotoTop()
