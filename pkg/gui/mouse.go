@@ -14,6 +14,10 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		msg.X < 0 || msg.X >= m.width || msg.Y < 0 || msg.Y >= m.height {
 		return nil
 	}
+	if msg.Y == 0 && msg.X > len(appHeading) && m.mode == browseMode {
+		m.gPending = false
+		return m.openSearch()
+	}
 	if msg.Y == 1 {
 		x := 0
 		for p, tab := range m.tabs() {
