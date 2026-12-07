@@ -50,3 +50,77 @@ func TestPackageDetailsAvailabilityIsLocal(t *testing.T) {
 		t.Fatal("a failed read should mark package metadata unavailable")
 	}
 }
+
+func TestInstalledFormulaReasons(t *testing.T) {
+	tests := []struct {
+		name, installed, want string
+	}{
+		{
+			name:      "current request",
+			installed: `[{"version":"1.0","installed_on_request":true}]`,
+			want:      "Installed by request",
+		},
+		{
+			name:      "current dependency",
+			installed: `[{"version":"1.0","installed_on_request":false}]`,
+			want:      "Installed as a dependency",
+		},
+		{
+			name:      "legacy dependency",
+			installed: `[{"version":"1.0","installed_as_dependency":true,"installed_on_request":false}]`,
+			want:      "Installed as a dependency",
+		},
+		{
+			name:      "legacy dependency flag alone",
+			installed: `[{"version":"1.0","installed_as_dependency":true}]`,
+			want:      "Installed as a dependency",
+		},
+		{
+			name:      "consistent versions",
+			installed: `[{"version":"1.0","installed_on_request":true,"installed_as_dependency":false},{"version":"2.0","installed_on_request":true}]`,
+			want:      "Installed by request",
+		},
+		{
+			name:      "reason absent",
+			installed: `[{"version":"1.0","runtime_dependencies":[{"full_name":"lib"}]}]`,
+		},
+		{
+			name:      "reason null",
+			installed: `[{"version":"1.0","installed_on_request":null}]`,
+		},
+		{
+			name:      "one version has no reason",
+			installed: `[{"version":"1.0","installed_on_request":false},{"version":"2.0"}]`,
+		},
+		{
+			name:      "conflicting versions",
+			installed: `[{"version":"1.0","installed_on_request":false},{"version":"2.0","installed_on_request":true}]`,
+		},
+		{
+			name:      "both legacy flags true",
+			installed: `[{"version":"1.0","installed_on_request":true,"installed_as_dependency":true}]`,
+		},
+		{
+			name:      "both legacy flags false",
+			installed: `[{"version":"1.0","installed_on_request":false,"installed_as_dependency":false}]`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			brew := fakeBrew(t, `
+test "$#" -eq 3 && test "$1" = info && test "$2" = --json=v2 && test "$3" = --installed || exit 2
+printf '%s\n' '{"formulae":[{"name":"tool","dependencies":["lib"],"installed":`+tt.installed+`}],"casks":[{"token":"app","installed":"1.0","installed_on_request":true}]}'
+`)
+			rows, err := InstalledEntries(brew)
+			if err != nil || len(rows) != 2 {
+				t.Fatalf("expected formula and cask rows, got %+v, %v", rows, err)
+			}
+			if got := rows[0].Details.InstallReason; got != tt.want {
+				t.Errorf("formula reason = %q, want %q", got, tt.want)
+			}
+			if got := rows[1].Details.InstallReason; got != "" {
+				t.Errorf("cask reason = %q, want empty", got)
+			}
+		})
+	}
+}

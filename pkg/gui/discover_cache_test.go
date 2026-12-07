@@ -1,0 +1,161 @@
+package gui
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/MaxTeng1204/lazybrew/pkg/commands"
+)
+
+func submitDiscoverSearch(m *model, query string) tea.Cmd {
+	m.openInput(searchInput)
+	m.input.SetValue(query)
+	return m.submitInput()
+}
+
+func runDiscoverSearch(t *testing.T, m model, cmd tea.Cmd) model {
+	t.Helper()
+	if cmd == nil {
+		t.Fatal("expected a fresh Discover search")
+	}
+	return updateModel(m, cmd())
+}
+
+func discoverSearchCount(t *testing.T, brew string) int {
+	t.Helper()
+	output, err := os.ReadFile(brew + ".searches")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Count(string(output), "\n")
+}
+
+func TestDiscoverCacheHitAndRefresh(t *testing.T) {
+	brew := fakeBrew(t, `
+[ "$1" = search ] && [ "$3" = -- ] && [ "$#" -eq 4 ] || exit 2
+printf '%s\n' "$4" >> "$0.searches"
+printf '%s\n' "${4##*/}"
+`)
+	m := NewModel(brew)
+	m.switchPage(discoverPage)
+	const query = "Homebrew/homebrew-cask/ripgrep"
+	cmd := submitDiscoverSearch(&m, query)
+	m = runDiscoverSearch(t, m, cmd)
+	m.pages[discoverPage].rows[0].Description = "Loaded into the displayed rows only"
+
+	cmd = submitDiscoverSearch(&m, "wget")
+	m = runDiscoverSearch(t, m, cmd)
+	if cmd := submitDiscoverSearch(&m, query); cmd != nil {
+		t.Fatal("a repeat search should restore results without a search command")
+	}
+	if got := discoverSearchCount(t, brew); got != 4 {
+		t.Fatalf("expected two initial searches with two calls each, got %d calls", got)
+	}
+	rows := m.pages[discoverPage].rows
+	if len(rows) != 2 || rows[0].Kind != commands.Cask || rows[1].Kind != commands.Formula {
+		t.Fatalf("cached results lost formula/cask identity: %+v", rows)
+	}
+	if rows[0].Name != query || rows[1].Name != query || rows[0].InventoryName != "ripgrep" || rows[0].Description != "" {
+		t.Fatalf("cache should preserve qualified names and keep a separate result snapshot: %+v", rows)
+	}
+	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+	m = runDiscoverSearch(t, updated.(model), cmd)
+	if got := discoverSearchCount(t, brew); got != 6 {
+		t.Fatalf("Ctrl+R should run both searches again, got %d total calls", got)
+	}
+	if cmd := submitDiscoverSearch(&m, query); cmd != nil {
+		t.Fatal("successful refresh should replace the cached result")
+	}
+}
+
+func TestDiscoverCacheRetriesPartialFailures(t *testing.T) {
+	brew := fakeBrew(t, `
+[ "$1" = search ] || exit 2
+printf '%s\n' "$4" >> "$0.searches"
+if [ "$2" = --cask ] && [ ! -f "$0.ready" ]; then
+	printf '%s\n' 'API timeout' >&2
+	exit 1
+fi
+printf '%s\n' "$4"
+`)
+	m := NewModel(brew)
+	m.switchPage(discoverPage)
+	cmd := submitDiscoverSearch(&m, "ripgrep")
+	m = runDiscoverSearch(t, m, cmd)
+	if state := m.pages[discoverPage]; state.err == nil || len(state.rows) != 1 {
+		t.Fatalf("expected formula rows and cask error: %+v", state)
+	}
+	if err := os.WriteFile(brew+".ready", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd = submitDiscoverSearch(&m, "ripgrep")
+	m = runDiscoverSearch(t, m, cmd)
+	if state := m.pages[discoverPage]; state.err != nil || len(state.rows) != 2 {
+		t.Fatalf("retry should restore the full results: %+v", state)
+	}
+	if got := discoverSearchCount(t, brew); got != 4 {
+		t.Fatalf("partial failures should rerun both searches, got %d total calls", got)
+	}
+}
+
+func TestDiscoverCacheIgnoresSupersededResults(t *testing.T) {
+	brew := fakeBrew(t, `
+[ "$1" = search ] || exit 2
+printf '%s\n' "$4"
+`)
+	m := NewModel(brew)
+	m.switchPage(discoverPage)
+	cmd := submitDiscoverSearch(&m, "ripgrep")
+	m = runDiscoverSearch(t, m, cmd)
+	pending := submitDiscoverSearch(&m, "wget")
+	if cmd := submitDiscoverSearch(&m, "ripgrep"); cmd != nil {
+		t.Fatal("cached search should return immediately, even with a search pending")
+	}
+	m = runDiscoverSearch(t, m, pending)
+	if row, ok := m.selected(); !ok || row.Name != "ripgrep" {
+		t.Fatalf("an older search replaced the cached result: %+v", row)
+	}
+}
+
+func TestDiscoverCacheInvalidatesAfterChange(t *testing.T) {
+	brew := fakeBrew(t, `
+[ "$1" = search ] || exit 2
+printf '%s\n' "$4" >> "$0.searches"
+printf '%s\n' "$4"
+`)
+	m := NewModel(brew)
+	m.switchPage(discoverPage)
+	cmd := submitDiscoverSearch(&m, "ripgrep")
+	m = runDiscoverSearch(t, m, cmd)
+	pending := submitDiscoverSearch(&m, "wget")
+	m.switchPage(installedPage)
+	m.pending = change("m", "update", "Update Homebrew", "update")
+	m = updateModel(m, commandFinished{args: m.pending.args})
+	m = runDiscoverSearch(t, m, pending)
+	m.switchPage(discoverPage)
+	if got := len(m.discoverCache); got != 0 {
+		t.Fatalf("results cached before or after the change survived invalidation: %d", got)
+	}
+	for _, query := range []string{"ripgrep", "wget"} {
+		cmd := submitDiscoverSearch(&m, query)
+		m = runDiscoverSearch(t, m, cmd)
+	}
+	if got := discoverSearchCount(t, brew); got != 8 {
+		t.Fatalf("both queries should be fetched again, got %d total calls", got)
+	}
+}
+
+func TestDiscoverCacheBound(t *testing.T) {
+	m := NewModel("/unused/brew")
+	m.switchPage(discoverPage)
+	for i := range discoverCacheLimit + 1 {
+		submitDiscoverSearch(&m, fmt.Sprint(i))
+		m = updateModel(m, pageLoaded{page: discoverPage, request: m.pages[discoverPage].request})
+	}
+	if len(m.discoverCache) != discoverCacheLimit || submitDiscoverSearch(&m, "0") == nil {
+		t.Fatal("the oldest Discover result should be evicted when the cache is full")
+	}
+}

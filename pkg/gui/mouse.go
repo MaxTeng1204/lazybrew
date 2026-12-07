@@ -28,9 +28,10 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 
 	layout := m.layout(len(m.footer()))
 	if msg.X < layout.left && msg.Y >= 2 && msg.Y < 2+layout.listHeight {
+		const firstListRow = 4 // App heading, tabs, pane border, and column headings.
 		row := -1
-		if msg.X >= 2 && msg.X < layout.left-2 && msg.Y >= 5 && msg.Y < 1+layout.listHeight {
-			row = m.listOffset + msg.Y - 5
+		if msg.X >= 2 && msg.X < layout.left-2 && msg.Y >= firstListRow && msg.Y < 1+layout.listHeight {
+			row = m.listOffset + msg.Y - firstListRow
 		}
 		var clicked commands.Entry
 		if row >= 0 && row < len(m.visible) {
@@ -106,5 +107,5 @@ func (m *model) handleWheel(msg tea.MouseWheelMsg, l layout) {
 }
 
 func detailScrollOffset(offset, lines, height int) int {
-	return min(max(0, offset), max(0, lines-(height-3)))
+	return min(max(0, offset), max(0, lines-(height-2)))
 }

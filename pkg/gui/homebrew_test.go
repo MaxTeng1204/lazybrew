@@ -33,7 +33,7 @@ case "$*" in
 esac
 `)
 	m := NewModel(brew)
-	m = updateModel(m, m.Init()())
+	m = updateModel(m, readPage(brew, installedPage, 0, "")())
 	m = updateModel(m, m.switchPage(outdatedPage)())
 	outdated, found := m.selected()
 	if !found || outdated.Name != "acme/tools/editor" || outdated.Latest != "2.0,20" {

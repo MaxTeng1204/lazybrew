@@ -1,38 +1,46 @@
 # Lazybrew
 
-Find packages, check licenses, and run Homebrew from one macOS terminal view.
+What’s installed? What’s outdated? Why is this package even here? That’s a few
+`brew` commands before you’ve changed a thing.
 
-## Install
+![Searching for ripgrep, viewing package details, and opening keyboard help in Lazybrew](docs/demo.gif)
 
-On macOS with Go 1.26 or newer, run:
+## Run it
+
+The idea is to give Homebrew the same keyboard-first workflow as
+[lazygit](https://github.com/jesseduffield/lazygit#elevator-pitch).
+
+**Lazybrew** puts formulae and casks beside their details in your macOS
+terminal. Pick a package, review the exact install or upgrade command, and
+watch it run in the same view.
+
+![Lazybrew selects zstd, shows it was installed as a dependency, and lists libarchive and rsync after pressing D.](docs/demo/installed-dependents.gif)
+
+## Quick start
+
+Install the tagged release with Go:
 
 ```sh
 go install github.com/MaxTeng1204/lazybrew@v0.1.0
 ```
 
-With Go’s bin directory and Homebrew on your `PATH`, run `lazybrew` in a terminal at least 44 columns by 14 rows. From a source checkout, use `go run .`.
+From a source checkout, use `go run .` or `go install .`.
 
-## Try it
+You’ll need macOS, Go 1.26+, `brew` on your `PATH`, and a terminal at least
+44 columns by 14 rows. For an installed build, put Go’s bin directory on your
+`PATH` and run `lazybrew`.
 
-1. **Find a package.** Press **Ctrl+F** to search Homebrew, or **/** to filter the current list.
-2. **Check Details.** Select a row with **↑/↓**. See its version, homepage, license, and dependencies when available. Press **Ctrl+O** to focus and scroll Details, **Esc** to return, or **Enter** for Homebrew’s full info.
-3. **Run an action.** Press **i** to install or **u** to upgrade. Review the command, then press **y** to confirm or **Esc** to cancel.
+Press **Ctrl+F**, type `ripgrep`, and hit **Enter**. Select a result and press
+**Enter** again for Homebrew’s full package info. Use **Tab** to switch views
+and **?** to see available shortcuts. The focused pane has an underlined title
+in its border. On an installed formula, **d** shows its dependency tree and
+**D** shows its installed dependents. Press **Ctrl+O** to focus and scroll
+Details, then **Esc** to return.
 
-Use **Tab** to move between Installed, Outdated, Discover, Services, Taps, and Maintenance. Press **?** to open the shortcut popup, **Esc** to close it, and **q** to quit from the main view.
-
-**The command log stays below Details.** Press **o** to focus it, scroll with **PgUp/PgDn**, and press **Esc** to return to browsing. Use **Ctrl+C** to interrupt a running command.
-
-Maintenance can export, check, or install a Brewfile. Homebrew executes Brewfiles as Ruby, so use files you trust.
+Use only trusted Brewfiles in Maintenance. Homebrew executes them as Ruby.
 
 ## Develop
 
-`main.go` starts the app. `pkg/gui` contains the terminal UI and interactive
-command handling; `pkg/commands` contains Homebrew reads and parsing. Tests live
-alongside their packages.
-
-```sh
-go test -race ./...
-go vet ./...
-```
-
-See [AGENTS.md](AGENTS.md) for repo conventions and macOS build commands.
+Run `go test -race ./...` and `go vet ./...`. See [AGENTS.md](AGENTS.md) for repo
+conventions and macOS build commands.
+The demo uses sample Homebrew data. See the [recording script](docs/demo/record.py) to replay it.

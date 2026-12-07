@@ -123,6 +123,8 @@ func (m model) actions() []action {
 	return nil
 }
 
+const installedDependentsLabel = "Show installed dependents"
+
 func packageActions(row commands.Entry) []action {
 	flag := "--" + strings.ToLower(row.Kind)
 	actions := []action{
@@ -130,7 +132,7 @@ func packageActions(row commands.Entry) []action {
 		inspect("d", "deps", "Dependency tree", "deps", "--tree", flag, row.Name),
 	}
 	if row.Kind == commands.Formula {
-		actions = append(actions, inspect("D", "dependents", "Installed dependents", "uses", "--installed", row.Name))
+		actions = append(actions, inspect("D", "dependents", installedDependentsLabel, "uses", "--installed", row.Name))
 	}
 	if !row.Installed {
 		return append(actions, change("i", "install", "Install package", "install", flag, row.Name))
@@ -212,7 +214,7 @@ func (m *model) submitInput() tea.Cmd {
 		state.rows, state.err = nil, nil
 		m.closeInput()
 		m.syncTable(false)
-		return m.load(discoverPage)
+		return m.searchDiscover()
 	case packageInput:
 		if !commands.ValidIdentifier(value, 1, 3) {
 			m.inputError = "Enter a package name or owner/tap/name."

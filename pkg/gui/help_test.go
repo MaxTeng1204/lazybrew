@@ -28,7 +28,7 @@ func TestHelpPopupCenteredAndKeepsBackground(t *testing.T) {
 			ansi.Cut(lines[y+height-1], x, x+1) != "╰" || ansi.Cut(lines[y+height-1], x+width-1, x+width) != "╯" {
 			t.Fatalf("help border is not centered at %dx%d:\n%s", size[0], size[1], screen)
 		}
-		if !strings.Contains(lines[y+1], "Keybindings · Installed") || !strings.Contains(lines[y+height-2], "Esc/q/? close") {
+		if !strings.Contains(lines[y], "Keybindings · Installed") || !strings.Contains(lines[y+height-2], "Esc/q/? close") {
 			t.Fatalf("help title or close hint is missing at %dx%d", size[0], size[1])
 		}
 		for i, line := range lines {

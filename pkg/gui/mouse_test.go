@@ -49,7 +49,7 @@ func TestClickRowsAfterScrollingAndResizing(t *testing.T) {
 			lines := strings.Split(ansi.Strip(before), "\n")[1:]
 			for y := range lines {
 				want := rows[m.listOffset+y].Name
-				next := click(m, 2, 5+y)
+				next := click(m, 2, 4+y)
 				if row, ok := next.selected(); !ok || row.Name != want {
 					t.Fatalf("at %dx%d clicking row %d selected %q, want %q", size[0], size[1], y, row.Name, want)
 				}
@@ -66,19 +66,19 @@ func TestClickPaneNavigationAndCancellation(t *testing.T) {
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
 		{Name: "first", Kind: commands.Formula}, {Name: "second", Kind: commands.Formula},
 	}})
-	m = click(m, 2, 6)
+	m = click(m, 2, 5)
 	m = click(m, m.layout(len(m.footer())).left+2, 4)
 	if m.mode != outputMode || !strings.Contains(m.output.GetContent(), "second") {
 		t.Fatal("clicking Details should focus the selected package details")
 	}
-	m = click(m, 2, 5)
+	m = click(m, 2, 4)
 	if row, _ := m.selected(); m.mode != browseMode || row.Name != "first" {
 		t.Fatal("clicking the list should return to browsing and select the clicked row")
 	}
 	m.openInput(filterInput)
 	m.input.SetValue("second")
 	m.applyFilter()
-	m = click(m, 2, 5)
+	m = click(m, 2, 4)
 	if row, _ := m.selected(); m.mode != browseMode || m.input.Focused() || m.pages[m.page].filter != "" || row.Name != "second" {
 		t.Fatal("clicking the filtered list should cancel input and retain the clicked package")
 	}
@@ -108,7 +108,7 @@ func TestClickIgnoresInactiveAreasAndRunningCommands(t *testing.T) {
 		}
 	}
 	m.running, m.mode, m.commandPane = true, outputMode, true
-	m = click(m, 2, 6)
+	m = click(m, 2, 5)
 	m = click(m, 17, 1)
 	if m.mode != outputMode || !m.running || m.page != installedPage || m.table.Cursor() != 0 {
 		t.Fatal("clicking must leave a running command active")
@@ -274,7 +274,7 @@ func TestWheelKeepsSelectionUntilPaneEdge(t *testing.T) {
 			if m.listOffset != middle+1 || m.table.Cursor() != middle+1 || m.detailOffset != 0 {
 				t.Fatal("continued scrolling at the top edge should advance the selection")
 			}
-			m = click(m, 2, 5+height-1)
+			m = click(m, 2, 4+height-1)
 			if m.table.Cursor() != m.listOffset+height-1 {
 				t.Fatal("clicks must select the displayed row after wheel scrolling")
 			}
@@ -287,7 +287,7 @@ func TestWheelKeepsSelectionUntilPaneEdge(t *testing.T) {
 			if m.listOffset != len(rows)-height {
 				t.Fatal("keyboard navigation should reveal the selected row")
 			}
-			m = click(m, 2, 5+middle)
+			m = click(m, 2, 4+middle)
 			cursor := m.table.Cursor()
 			for range height - middle - 1 {
 				wheel(tea.MouseWheelUp)
