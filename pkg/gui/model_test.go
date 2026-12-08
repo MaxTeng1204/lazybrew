@@ -186,7 +186,11 @@ func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 	for p := installedPage; p < pageCount; p++ {
 		m := NewModel("/unused/brew")
 		m.switchPage(p)
-		if top := ansi.Strip(m.render()); !strings.Contains(top, "Search") || !strings.Contains(top, "/") {
+		placeholder := "/ Filter this tab"
+		if p == discoverPage {
+			placeholder = "/ Search packages"
+		}
+		if top := ansi.Strip(m.render()); !strings.Contains(top, placeholder) {
 			t.Errorf("search bar is missing on %s: %q", pageNames[p], top)
 		}
 		m.pages[p].filter = "existing filter"
@@ -204,8 +208,8 @@ func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 		m.input.SetValue("new filter")
 		m.applyFilter()
 		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
-		if m.pages[p].filter != "existing filter" {
-			t.Errorf("Escape should restore the filter on %s", pageNames[p])
+		if m.pages[p].filter != "" {
+			t.Errorf("Escape should clear the filter on %s", pageNames[p])
 		}
 		m = updateModel(m, tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
 		if m.page != discoverPage || m.mode != inputMode || m.inputKind != searchInput {
@@ -218,10 +222,12 @@ func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 	}
 }
 
-func TestSearchBarClickEditAndCancel(t *testing.T) {
-	for _, width := range []int{44, 80} {
+func TestSearchBarClickEditAndClear(t *testing.T) {
+	for _, size := range [][2]int{{44, 14}, {100, 24}} {
 		m := NewModel("/unused/brew")
-		m.resize(width, 14)
+		width, height := size[0], size[1]
+		m.resize(width, height)
+		m.switchPage(discoverPage)
 		m.pages[discoverPage].query = "ripgrep"
 		m = click(m, 2, 2)
 		if m.page != discoverPage || !m.searchFocused() || m.input.Value() != "ripgrep" {
@@ -233,12 +239,12 @@ func TestSearchBarClickEditAndCancel(t *testing.T) {
 			t.Fatalf("search edits should appear in the top bar: %q", top)
 		}
 		m = updateModel(m, tea.PasteMsg{Content: strings.Repeat("界", width)})
-		if w, h := lipgloss.Size(m.render()); w != width || h != 14 {
+		if w, h := lipgloss.Size(m.render()); w != width || h != height {
 			t.Fatalf("long search at width %d rendered %dx%d", width, w, h)
 		}
 		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
-		if top := ansi.Strip(m.render()); m.mode != browseMode || !strings.Contains(top, "ripgrep") || strings.Contains(top, "ripgrepa") {
-			t.Fatalf("Escape should restore the submitted query: %q", top)
+		if top := ansi.Strip(m.render()); m.mode != browseMode || m.pages[discoverPage].query != "" || !strings.Contains(top, "Search packages") {
+			t.Fatalf("Escape should clear the query and return to the list: %q", top)
 		}
 	}
 }

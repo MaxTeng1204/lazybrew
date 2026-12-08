@@ -160,6 +160,24 @@ func TestDiscoverCacheBound(t *testing.T) {
 	}
 }
 
+func TestDiscoverHidesPreviousResultsWhileSearching(t *testing.T) {
+	m := NewModel("/unused/brew")
+	m.switchPage(discoverPage)
+	m.pages[discoverPage].query = "git"
+	m = updateModel(m, pageLoaded{
+		page: discoverPage, request: m.pages[discoverPage].request,
+		rows: []commands.Entry{{Name: "git", Kind: commands.Formula}},
+	})
+	m.openSearch()
+	m.input.SetValue("")
+	m = updateModel(m, tea.PasteMsg{Content: "wget"})
+	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	m = updateModel(m, tea.KeyPressMsg{Code: 'i', Text: "i"})
+	if m.mode != browseMode || len(m.visible) != 0 || !m.pages[discoverPage].loading {
+		t.Fatal("Tab should return to browsing without leaving the previous results actionable")
+	}
+}
+
 func TestDiscoverLoadsCatalogAndSearchesWhileTyping(t *testing.T) {
 	brew := fakeBrew(t, `
 [ "$1" = search ] || exit 2

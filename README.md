@@ -30,8 +30,11 @@ You’ll need macOS, Go 1.26+, `brew` on your `PATH`, and a terminal at least
 44 columns by 14 rows. For an installed build, put Go’s bin directory on your
 `PATH` and run `lazybrew`.
 
-Press **Ctrl+F** to search, or click the search pane on any tab in the current
-source build. Press **/** to filter Installed or search the catalog on Discover. Discover shows available packages and updates results as you type. Type `ripgrep` and press **Enter**. Select a result and press
+Press **/** or click the field above the list to filter the current tab.
+On Discover, the same field searches the Homebrew catalog as you type.
+Press **Ctrl+F** from any tab to go straight to catalog search. Press **Enter**
+or **Tab** to return to the list, or **Esc** to clear the field while editing.
+Try searching for `ripgrep`. Select a result and press
 **Enter** again for Homebrew’s full package info. Use **Tab** to switch views
 and **?** to see available shortcuts. The focused pane has an underlined title
 in its border. On an installed formula, **d** shows its dependency tree and

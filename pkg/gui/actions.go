@@ -184,6 +184,13 @@ func (m *model) openSearch() tea.Cmd {
 	return tea.Batch(m.switchPage(discoverPage), m.openInput(searchInput))
 }
 
+func (m *model) focusSearchBar() tea.Cmd {
+	if m.page == discoverPage {
+		return m.openSearch()
+	}
+	return m.openInput(filterInput)
+}
+
 func (m *model) openInput(kind inputKind) tea.Cmd {
 	m.mode, m.inputKind, m.inputError = inputMode, kind, ""
 	m.input.Prompt = "› "
@@ -193,13 +200,11 @@ func (m *model) openInput(kind inputKind) tea.Cmd {
 	m.input.SetValue("")
 	switch kind {
 	case filterInput:
-		m.previousFilter = m.pages[m.page].filter
-		m.input.SetValue(m.previousFilter)
-		m.input.Placeholder = "Name, type, status, or version"
+		m.input.SetValue(m.pages[m.page].filter)
+		m.input.Placeholder = "Filter this tab…"
 	case searchInput:
-		m.previousSearch = m.pages[discoverPage].query
 		m.input.SetValue(m.pages[discoverPage].query)
-		m.input.Placeholder = "Package name or /regex/"
+		m.input.Placeholder = "Search packages…"
 	case packageInput:
 		m.input.Placeholder = "name or owner/tap/name"
 	case tapInput:

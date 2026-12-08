@@ -17,7 +17,6 @@ const (
 	minTerminalWidth  = 44
 	minTerminalHeight = 14
 	appHeading        = " LAZYBREW "
-	searchHint        = " Ctrl+F"
 )
 
 var heading = lipgloss.NewStyle().Bold(true)
@@ -63,6 +62,8 @@ const helpText = `Navigate
   o                    Focus the command log
   /                    Search Discover or filter the current list
   Ctrl+F               Focus the Homebrew search bar from any tab
+  Enter / Tab          Return to the list while searching
+  Esc                  Clear the search or filter while editing
   Ctrl+R               Reload the current listing
   ?                    Open or close keyboard help
   e                    Read a listing error
@@ -155,7 +156,7 @@ func (m *model) resize(width, height int) {
 	m.table.SetCursor(m.table.Cursor())
 	m.keepSelectionVisible()
 	if m.searchFocused() {
-		m.input.SetWidth(m.searchWidth() - len(m.input.Prompt))
+		m.input.SetWidth(layout.left - 4 - len(m.input.Prompt))
 	} else {
 		m.input.SetWidth(layout.right - 7)
 	}
@@ -229,34 +230,33 @@ func (m model) tabs() []string {
 	return tabs
 }
 
-func (m model) searchWidth() int {
-	return m.width - 4
-}
-
 func (m model) searchHeight() int {
 	if m.height < 18 {
 		return 1
 	}
-	if m.height < 22 {
-		return 3
-	}
-	return 4
+	return 3
 }
 
-func (m model) searchBar() string {
-	field := "/"
+func (m model) searchBar(width int) string {
+	title, placeholder := "Filter", "Filter this tab…"
+	value := m.pages[m.page].filter
+	if m.page == discoverPage {
+		title, placeholder = "Search", "Search packages…"
+		value = m.pages[m.page].query
+	}
+	field := "/ " + value
 	if m.searchFocused() {
 		field = m.input.View()
-	} else if m.page == discoverPage && m.pages[discoverPage].query != "" {
-		field = "/ " + m.pages[discoverPage].query
-	} else if m.pages[m.page].filter != "" {
-		field = "/ " + m.pages[m.page].filter
+	} else if value == "" {
+		field += placeholder
 	}
 	if m.searchHeight() == 1 {
-		return ansi.Truncate(field, m.width, "…")
+		if m.searchFocused() {
+			field = lipgloss.NewStyle().Underline(true).Render(field)
+		}
+		return ansi.Truncate(field, width, "…")
 	}
-	field = strings.Repeat("\n", (m.searchHeight()-2)/2) + field
-	return m.panel("Search", field, m.width, m.searchHeight(), m.searchFocused())
+	return m.panel(title, field, width, m.searchHeight(), m.searchFocused())
 }
 
 func (m model) render() string {
@@ -318,7 +318,7 @@ func (m model) render() string {
 	} else if m.pages[m.page].loading {
 		notice = "Loading " + strings.ToLower(pageNames[m.page]) + "…  " + notice
 	}
-	screen := []string{top, strings.Join(m.tabs(), ""), m.searchBar(), body, " " + ansi.Truncate(notice, m.width-1, "…")}
+	screen := []string{top, strings.Join(m.tabs(), ""), m.searchBar(layout.left), body, " " + ansi.Truncate(notice, m.width-1, "…")}
 	return strings.Join(append(screen, footer...), "\n")
 }
 
@@ -328,6 +328,9 @@ func (m model) footer() []string {
 	switch m.mode {
 	case inputMode:
 		keys = []shortcut{{"Enter", "apply"}, {"Esc", "cancel"}}
+		if m.searchFocused() {
+			keys = []shortcut{{"Enter/Tab", "browse"}, {"Esc", "clear"}}
+		}
 	case confirmMode:
 		keys = []shortcut{{"y", "confirm"}, {"n/Esc", "cancel"}, {"↑/↓", "scroll"}}
 	case outputMode:

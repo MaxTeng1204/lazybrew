@@ -79,8 +79,8 @@ func TestClickPaneNavigationAndCancellation(t *testing.T) {
 	m.input.SetValue("second")
 	m.applyFilter()
 	m = click(m, 2, m.layout(len(m.footer())).top+2)
-	if row, _ := m.selected(); m.mode != browseMode || m.input.Focused() || m.pages[m.page].filter != "" || row.Name != "second" {
-		t.Fatal("clicking the filtered list should cancel input and retain the clicked package")
+	if row, _ := m.selected(); m.mode != browseMode || m.input.Focused() || m.pages[m.page].filter != "second" || row.Name != "second" {
+		t.Fatal("clicking the filtered list should keep the filter and select the clicked package")
 	}
 	m.choose(change("delete", "uninstall", "Uninstall", "uninstall", "second"))
 	m = click(m, 2, m.layout(len(m.footer())).top+1)

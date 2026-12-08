@@ -14,23 +14,27 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		msg.X < 0 || msg.X >= m.width || msg.Y < 0 || msg.Y >= m.height {
 		return nil
 	}
-	if msg.Y >= 2 && msg.Y < 2+m.searchHeight() && m.mode == browseMode {
+	layout := m.layout(len(m.footer()))
+	if msg.Y >= 2 && msg.Y < layout.top && msg.X < layout.left && m.mode == browseMode {
 		m.gPending = false
-		return m.openSearch()
+		return m.focusSearchBar()
 	}
 	if msg.Y == 1 {
 		x := 0
 		for p, tab := range m.tabs() {
 			x += ansi.StringWidth(tab)
 			if msg.X < x {
-				m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+				if m.searchFocused() {
+					m.closeInput()
+				} else {
+					m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+				}
 				return m.switchPage(page(p))
 			}
 		}
 		return nil
 	}
 
-	layout := m.layout(len(m.footer()))
 	if msg.X < layout.left && msg.Y >= layout.top && msg.Y < layout.top+layout.listHeight {
 		firstListRow := layout.top + 2
 		row := -1
@@ -41,7 +45,11 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		if row >= 0 && row < len(m.visible) {
 			clicked = m.visible[row]
 		}
-		m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+		if m.searchFocused() {
+			m.closeInput()
+		} else {
+			m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+		}
 		if clicked.Name != "" {
 			row = slices.IndexFunc(m.visible, func(row commands.Entry) bool { return sameEntry(row, clicked) })
 			if row >= 0 {

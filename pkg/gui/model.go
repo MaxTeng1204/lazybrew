@@ -113,8 +113,6 @@ type model struct {
 	detailsRequest        *detailsRequest
 	mode                  mode
 	inputKind             inputKind
-	previousFilter        string
-	previousSearch        string
 	inputError            string
 	pending               action
 	gPending              bool
@@ -700,17 +698,18 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case inputMode:
 		switch key {
 		case "esc":
-			if m.inputKind == searchInput {
-				m.input.SetValue(m.previousSearch)
+			if m.searchFocused() {
+				m.input.SetValue("")
+				m.applyFilter()
 				cmd := m.liveDiscoverSearch()
 				m.closeInput()
 				return cmd
 			}
-			if m.inputKind == filterInput {
-				m.pages[m.page].filter = m.previousFilter
-				m.syncTable(true)
-			}
 			m.closeInput()
+		case "tab", "shift+tab":
+			if m.searchFocused() {
+				return m.submitInput()
+			}
 		case "enter":
 			return m.submitInput()
 		default:
@@ -770,6 +769,8 @@ func (m *model) liveDiscoverSearch() tea.Cmd {
 	}
 	m.sequence++
 	state.query, state.request, state.loading, state.err = query, m.sequence, true, nil
+	state.rows = nil
+	m.syncTable(false)
 	request := state.request
 	return tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg {
 		return discoverSearchDue{request: request}
@@ -806,10 +807,7 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+f":
 		return m.openSearch()
 	case "/":
-		if m.page == discoverPage {
-			return m.openSearch()
-		}
-		return m.openInput(filterInput)
+		return m.focusSearchBar()
 	case "ctrl+r":
 		return m.refresh()
 	case "e":
