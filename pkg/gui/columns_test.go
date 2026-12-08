@@ -214,18 +214,15 @@ func TestDetailsShowDescriptionFirstAndAlignFields(t *testing.T) {
 func TestCommandLogShowsInventoryBeforeAnyCommand(t *testing.T) {
 	m := installedModel(t, 120, 30)
 	m = updateModel(m, installedSizesLoaded{request: m.sizesRequest, sizes: map[string]uint64{"Formula/git": 2048, "Cask/editor": 1 << 20}})
-	got := m.inventorySummary(200)
-	if want := "1 Formula installed taking 2.0 MiB | 1 Cask installed taking 1.0 GiB"; got != want {
+	got := m.inventorySummary()
+	if want := "1 Formula installed taking 2.0 MiB\n1 Cask installed taking 1.0 GiB"; got != want {
 		t.Fatalf("inventory summary = %q, want %q", got, want)
 	}
-	if narrow := m.inventorySummary(30); !strings.Contains(narrow, "\n") {
-		t.Errorf("a narrow pane should put each kind on its own line: %q", narrow)
-	}
 	m.pages[installedPage].rows[0].Details = &commands.PackageDetails{InstallReason: "Installed as a dependency"}
-	if got := m.inventorySummary(200); !strings.HasPrefix(got, "1 Formula (incl. 1 deps) installed") {
+	if got := m.inventorySummary(); !strings.HasPrefix(got, "1 Formula (incl. 1 deps) installed") {
 		t.Errorf("dependencies should be counted: %q", got)
 	}
-	if got := newTestModel("/unused/brew").inventorySummary(200); got != "No commands run yet." {
+	if got := newTestModel("/unused/brew").inventorySummary(); got != "No commands run yet." {
 		t.Errorf("before the inventory loads the log should say so, got %q", got)
 	}
 }

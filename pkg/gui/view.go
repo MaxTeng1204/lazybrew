@@ -399,7 +399,7 @@ func (m model) render() string {
 	detailTitle, detail := m.detailView(layout, layout.detailHeight)
 	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused() && !m.searchFocused()
 	right := m.panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused)
-	title, log := "Command log", m.inventorySummary(layout.right-4)
+	title, log := "Command log", m.inventorySummary()
 	switch {
 	case m.mode == confirmMode:
 		title += " · " + m.outputTitle
@@ -674,7 +674,7 @@ func (m model) summary(width int) (string, string) {
 }
 
 // inventorySummary fills the command log before any command has run.
-func (m model) inventorySummary(width int) string {
+func (m model) inventorySummary() string {
 	state := m.pages[installedPage]
 	if !m.installedInventoryReady() {
 		return "No commands run yet."
@@ -715,9 +715,6 @@ func (m model) inventorySummary(width int) string {
 		if measured {
 			parts[len(parts)-1] += " taking " + commands.FormatSize(kb)
 		}
-	}
-	if line := strings.Join(parts, " | "); ansi.StringWidth(line) <= width {
-		return line
 	}
 	return strings.Join(parts, "\n")
 }
