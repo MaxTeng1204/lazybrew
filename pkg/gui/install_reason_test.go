@@ -20,7 +20,7 @@ esac
 	m := newTestModel(brew)
 	m = updateModel(m, readPage(context.Background(), brew, installedPage, 0, "")())
 	_, summary := m.summary(54)
-	if !strings.Contains(summary, "Installed as a dependency\nD  Show installed dependents") {
+	if !strings.Contains(squash(summary), "Reason Installed as a dependency") || !strings.Contains(summary, "D  Show installed dependents") {
 		t.Fatalf("missing install reason or shortcut in Details: %q", summary)
 	}
 	for _, label := range []string{"Dependency tree", "Show installed dependents"} {

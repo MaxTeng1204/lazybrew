@@ -399,7 +399,7 @@ func (m model) render() string {
 	detailTitle, detail := m.detailView(layout, layout.detailHeight)
 	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused() && !m.searchFocused()
 	right := m.panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused)
-	title, log := "Command log", "No commands run yet."
+	title, log := "Command log", m.inventorySummary(layout.right-4)
 	switch {
 	case m.mode == confirmMode:
 		title += " · " + m.outputTitle
@@ -607,6 +607,10 @@ func (m model) summary(width int) (string, string) {
 		return "Details", ""
 	}
 	lines := []string{heading.Render(row.Name)}
+	if row.Description != "" {
+		lines = append(lines, row.Description)
+	}
+	var fields [][2]string
 	if row.Kind != "" {
 		status := row.Kind
 		if row.Pinned {
@@ -617,46 +621,103 @@ func (m model) summary(width int) (string, string) {
 		if row.Status != "" {
 			status += " · " + row.Status
 		}
-		lines = append(lines, status)
+		fields = append(fields, [2]string{"Kind", status})
+	}
+	if row.Kind == commands.Formula && row.Installed && row.Details != nil {
+		fields = append(fields, [2]string{"Reason", row.Details.InstallReason})
+	}
+	fields = append(fields, [2]string{"Installed", row.Version}, [2]string{"Available", row.Latest})
+	details := row.Details
+	if details != nil {
+		fields = append(fields,
+			[2]string{"License", details.License},
+			[2]string{"Homepage", details.Homepage},
+			[2]string{"Tap", details.Tap},
+			[2]string{"Depends on", strings.Join(slices.Concat(details.Dependencies, details.DependsOn.Formula, details.DependsOn.Cask), ", ")},
+			[2]string{"Build deps", strings.Join(details.BuildDependencies, ", ")},
+		)
+	}
+	fields = slices.DeleteFunc(fields, func(f [2]string) bool {
+		f[1] = strings.TrimSpace(commands.PlainOutput(f[1]))
+		return f[1] == ""
+	})
+	labelWidth := 0
+	for _, f := range fields {
+		labelWidth = max(labelWidth, len(f[0]))
+	}
+	if len(fields) > 0 {
+		lines = append(lines, "")
+	}
+	for _, f := range fields {
+		// Continuation lines hang under the value, not under the label.
+		value := lipgloss.Wrap(strings.TrimSpace(commands.PlainOutput(f[1])), max(width-labelWidth-2, 8), "")
+		value = strings.ReplaceAll(value, "\n", "\n"+strings.Repeat(" ", labelWidth+2))
+		lines = append(lines, fmt.Sprintf("%-*s  %s", labelWidth, f[0], value))
 	}
 	if row.Kind == commands.Formula && row.Installed {
-		if row.Details != nil && row.Details.InstallReason != "" {
-			lines = append(lines, row.Details.InstallReason)
-		}
-		lines = append(lines, "D  "+installedDependentsLabel)
+		lines = append(lines, "", "D  "+installedDependentsLabel)
 	}
-	if row.Version != "" {
-		lines = append(lines, "Installed  "+row.Version)
-	}
-	if row.Latest != "" {
-		lines = append(lines, "Available  "+row.Latest)
-	}
-	if row.Description != "" {
-		lines = append(lines, row.Description)
-	}
-	if details := row.Details; details != nil {
+	if details != nil {
 		if details.Unavailable {
-			lines = append(lines, "Package metadata unavailable · Enter for brew info")
-		}
-		for _, field := range []struct{ label, value string }{
-			{"License", details.License},
-			{"Homepage", details.Homepage},
-			{"Tap", details.Tap},
-			{"Dependencies", strings.Join(slices.Concat(details.Dependencies, details.DependsOn.Formula, details.DependsOn.Cask), ", ")},
-			{"Build dependencies", strings.Join(details.BuildDependencies, ", ")},
-		} {
-			if value := strings.TrimSpace(commands.PlainOutput(field.value)); value != "" {
-				lines = append(lines, field.label+"  "+value)
-			}
+			lines = append(lines, "", "Package metadata unavailable · Enter for brew info")
 		}
 		if caveats := strings.TrimSpace(commands.PlainOutput(details.Caveats)); caveats != "" {
 			lines = append(lines, "", "Notes", caveats)
 		}
 	} else if m.page == discoverPage && !row.Installed {
-		lines = append(lines, "Loading package metadata…")
+		lines = append(lines, "", "Loading package metadata…")
 	}
 	if m.page == outdatedPage && row.Kind == commands.Cask && !m.installedInventoryReady() {
 		lines = append(lines, "", "Reload the installed inventory to manage this cask.")
 	}
 	return "Details", lipgloss.Wrap(strings.Join(lines, "\n"), width, "")
+}
+
+// inventorySummary fills the command log before any command has run.
+func (m model) inventorySummary(width int) string {
+	state := m.pages[installedPage]
+	if !m.installedInventoryReady() {
+		return "No commands run yet."
+	}
+	var parts []string
+	for _, kind := range []string{commands.Formula, commands.Cask} {
+		var count, deps int
+		var kb uint64
+		var measured bool
+		for _, row := range state.rows {
+			if row.Kind != kind {
+				continue
+			}
+			count++
+			if row.Details != nil && row.Details.InstallReason == "Installed as a dependency" {
+				deps++
+			}
+			if size, ok := m.installedSize(row); ok {
+				kb, measured = kb+size, true
+			}
+		}
+		if kind == commands.Formula {
+			text := fmt.Sprintf("%d Formula", count)
+			if count != 1 {
+				text = fmt.Sprintf("%d Formulae", count)
+			}
+			if deps > 0 {
+				text += fmt.Sprintf(" (incl. %d deps)", deps)
+			}
+			parts = append(parts, text+" installed")
+		} else {
+			noun := "Casks"
+			if count == 1 {
+				noun = "Cask"
+			}
+			parts = append(parts, fmt.Sprintf("%d %s installed", count, noun))
+		}
+		if measured {
+			parts[len(parts)-1] += " taking " + commands.FormatSize(kb)
+		}
+	}
+	if line := strings.Join(parts, " | "); ansi.StringWidth(line) <= width {
+		return line
+	}
+	return strings.Join(parts, "\n")
 }
