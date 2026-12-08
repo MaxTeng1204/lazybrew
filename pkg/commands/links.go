@@ -32,9 +32,10 @@ func FormulaPageURL(row Entry) (string, bool) {
 	}
 	parts := strings.Split(row.Name, "/")
 	if len(parts) == 3 {
-		core := parts[0] == "homebrew" && (parts[1] == "core" && row.Kind == Formula || parts[1] == "cask" && row.Kind == Cask)
-		if !core {
-			return "https://github.com/" + url.PathEscape(parts[0]) + "/homebrew-" + url.PathEscape(parts[1]), true
+		repository := strings.TrimPrefix(parts[1], "homebrew-")
+		official := strings.EqualFold(parts[0], "homebrew") && (repository == "core" && row.Kind == Formula || repository == "cask" && row.Kind == Cask)
+		if !official {
+			return "https://github.com/" + url.PathEscape(parts[0]) + "/homebrew-" + url.PathEscape(repository), true
 		}
 	}
 	return "https://formulae.brew.sh/" + page + "/" + url.PathEscape(parts[len(parts)-1]), true
