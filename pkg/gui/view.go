@@ -62,6 +62,7 @@ const helpText = `Navigate
   Ctrl+O               Focus Details
   o                    Focus the command log
   /                    Search Discover or filter the current list
+  S                    Sort packages by name, type, installs, or size
   Ctrl+F               Focus the Homebrew search bar from any tab
   Enter / Tab          Return to the list while searching
   Esc                  Clear the search or filter while editing
@@ -109,7 +110,7 @@ type layout struct {
 func (m model) layout(footerRows int) layout {
 	height := max(minTerminalHeight, m.height) - 3 - footerRows - m.searchHeight()
 	width := max(minTerminalWidth, m.width)
-	showList := m.mode == browseMode || m.mode == helpMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused()
+	showList := m.mode == browseMode || m.mode == helpMode || m.mode == sortingMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused()
 	l := layout{left: width, right: width, detailHeight: height, top: 2 + m.searchHeight()}
 	// Three stacked panes need space for borders, titles, and content.
 	if width >= 76 || (showList && height < 13) {
@@ -299,7 +300,7 @@ func (m model) cell(kind columnKind, row commands.Entry) string {
 		return " " + text
 	}
 	// The size of a package that is not installed cannot be measured.
-	if kb, ok := m.sizes[row.Kind+"/"+row.Name[strings.LastIndex(row.Name, "/")+1:]]; ok && row.Installed {
+	if kb, ok := m.installedSize(row); ok {
 		return " " + commands.FormatSize(kb)
 	} else if m.sizesLoading && row.Installed {
 		return " …"
@@ -383,15 +384,13 @@ func (m model) render() string {
 		return m.bootView()
 	}
 	if m.mode == helpMode {
-		background := m
-		background.mode = browseMode
 		width, height := m.helpSize()
 		title := fmt.Sprintf("Keybindings · %s · %d%%", pageNames[m.page], int(m.output.ScrollPercent()*100))
-		popup := m.panel(title, m.output.View()+"\n\n"+m.theme.highlight().Render("↑/↓")+" scroll · "+m.theme.highlight().Render("Esc/q/?")+" close", width, height, true)
-		return lipgloss.NewCompositor(
-			lipgloss.NewLayer(background.render()),
-			lipgloss.NewLayer(popup).X((m.width-width)/2).Y((m.height-height)/2).Z(1),
-		).Render()
+		return m.overlay(m.panel(title, m.output.View()+"\n\n"+m.theme.highlight().Render("↑/↓")+" scroll · "+m.theme.highlight().Render("Esc/q/?")+" close", width, height, true), width, height)
+	}
+	if m.mode == sortingMode {
+		width, height := m.sortPopupSize()
+		return m.overlay(m.sortPopup(), width, height)
 	}
 	footer := m.footer()
 	layout := m.layout(len(footer))
@@ -436,6 +435,16 @@ func (m model) render() string {
 	return strings.Join(append(screen, footer...), "\n")
 }
 
+// overlay centers a popup over the browse view.
+func (m model) overlay(popup string, width, height int) string {
+	background := m
+	background.mode = browseMode
+	return lipgloss.NewCompositor(
+		lipgloss.NewLayer(background.render()),
+		lipgloss.NewLayer(popup).X((m.width-width)/2).Y((m.height-height)/2).Z(1),
+	).Render()
+}
+
 func (m model) footer() []string {
 	var keys []shortcut
 	var groups [][]shortcut
@@ -445,6 +454,8 @@ func (m model) footer() []string {
 		if m.searchFocused() {
 			keys = []shortcut{{"Enter/Tab", "browse"}, {"Esc", "clear"}}
 		}
+	case sortingMode:
+		keys = []shortcut{{"↑/↓", "move"}, {"Enter", "apply"}, {"Esc", "close"}}
 	case confirmMode:
 		keys = []shortcut{{"y", "confirm"}, {"n/Esc", "cancel"}, {"↑/↓", "scroll"}}
 	case outputMode:
@@ -472,6 +483,9 @@ func (m model) footer() []string {
 			hint = "search"
 		}
 		keys = []shortcut{{"Tab", "tabs"}, {"↑/↓", "move"}, {"/", hint}}
+		if m.sortable() {
+			keys = append(keys, shortcut{"S", "sort"})
+		}
 		if m.page != maintenancePage {
 			keys = append(keys, shortcut{"Ctrl+R", "reload"})
 		}

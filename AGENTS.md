@@ -18,6 +18,7 @@ responsibility-based packages:
 - `pkg/commands/homebrew_test.go` — Homebrew unit tests using a fake `brew`.
 - `pkg/gui/model.go` — Bubble Tea `Init`, `Update`, page state, navigation,
   and refreshes; `NewModel` constructs the UI for the root entry point.
+- `pkg/gui/sort.go` — per-tab sort order, its comparators, and the sort popup.
 - `pkg/gui/boot.go` — startup screen steps, their status, and rendering.
 - `pkg/gui/view.go` — `View`, layout, rendering, footer, and keyboard help.
 - `pkg/gui/mouse.go` — click handling, wheel scrolling, and pane focus.

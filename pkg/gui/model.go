@@ -51,6 +51,7 @@ const (
 	confirmMode
 	outputMode
 	helpMode
+	sortingMode
 )
 
 const discoverCacheLimit = 8
@@ -125,6 +126,8 @@ type model struct {
 	input                 textinput.Model
 	output                viewport.Model
 	logView               viewport.Model
+	sorts                 [pageCount]sortSpec
+	sortCursor            int
 	listOffset            int
 	detailOffset          int
 	detailsRequest        *detailsRequest
@@ -165,6 +168,8 @@ func NewModel(brew string) model {
 		m.pages[maintenancePage].rows = append(m.pages[maintenancePage].rows, commands.Entry{Name: a.label})
 	}
 	m.pages[maintenancePage].loaded = true
+	// Discover has always ranked by popularity.
+	m.sorts[discoverPage] = sortSpec{key: sortInstalls}
 	// Init can start this request without mutating its copy of the model.
 	m.pages[installedPage].loading = true
 	m.boot = newBootState()
@@ -359,22 +364,11 @@ func (m *model) syncTable(keepSelection bool) {
 		}
 	}
 	catalog := state.rows
-	if m.page == discoverPage && len(m.installCounts) > 0 {
-		catalog = slices.Clone(state.rows)
-		slices.SortStableFunc(catalog, func(a, b commands.Entry) int {
-			aCount := m.installCounts[a.Kind+"/"+a.Name]
-			bCount := m.installCounts[b.Kind+"/"+b.Name]
-			if aCount > bCount {
-				return -1
-			}
-			if aCount < bCount {
-				return 1
-			}
-			return 0
-		})
+	type listItem struct {
+		row      commands.Entry
+		selected bool
 	}
-	m.visible = m.visible[:0]
-	cursor := 0
+	var items []listItem
 	filter := strings.ToLower(state.filter)
 	for _, row := range catalog {
 		lookupName := row.Name
@@ -398,10 +392,20 @@ func (m *model) syncTable(keepSelection bool) {
 		if m.page == outdatedPage && row.Kind == current.Kind && row.Kind == commands.Cask {
 			matches = matches || lookupName == current.InventoryName || lookupName == current.Name
 		}
-		if keepSelection && selected && matches {
-			cursor = len(m.visible)
+		items = append(items, listItem{row, keepSelection && selected && matches})
+	}
+	// readPage already orders rows by name, which is the default sort.
+	if spec := m.sorts[m.page]; m.sortable() && spec != (sortSpec{}) {
+		compare := m.compareRows(spec)
+		slices.SortStableFunc(items, func(a, b listItem) int { return compare(a.row, b.row) })
+	}
+	m.visible = m.visible[:0]
+	cursor := 0
+	for i, item := range items {
+		m.visible = append(m.visible, item.row)
+		if item.selected {
+			cursor = i
 		}
-		m.visible = append(m.visible, row)
 	}
 	m.table.SetRows(m.tableRows())
 	m.table.SetCursor(cursor)
@@ -519,7 +523,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case installedSizesLoaded:
 		if msg.request == m.sizesRequest {
 			m.sizes, m.sizesLoading = msg.sizes, false
-			m.table.SetRows(m.tableRows())
+			m.syncTable(true)
 		}
 	case installCountsLoaded:
 		m.boot.complete(bootAnalytics, msg.err)
@@ -531,11 +535,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, body := m.summary(m.output.Width())
 			m.output.SetContent(body)
 		}
-		if m.page == discoverPage {
-			m.syncTable(true)
-		} else {
-			m.table.SetRows(m.tableRows())
-		}
+		m.syncTable(true)
 	case discoverSearchDue:
 		if m.pages[discoverPage].request == msg.request {
 			cmd = m.searchDiscover()
@@ -818,6 +818,8 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.output, cmd = m.output.Update(msg)
 			return cmd
 		}
+	case sortingMode:
+		m.sortKeyPress(key)
 	case outputMode, helpMode:
 		output := m.activeOutput()
 		switch key {
@@ -887,6 +889,8 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.focusDetails()
 	case "o":
 		m.focusCommandLog()
+	case "S":
+		m.openSort()
 
 	case "ctrl+f":
 		return m.openSearch()

@@ -50,6 +50,13 @@ completed Command log. If a running command is hidden after resizing,
 **Ctrl+C** can still interrupt it. Press **Ctrl+C** a second time to force-stop
 a command that ignores the interrupt.
 
+Press **S** on Installed, Outdated or Discover to open the sort popup. Choose
+**Name**, **Formulae first**, **Casks first**, **Installs** or **Size** with
+**↑/↓** and **Enter**, the keys **1**–**5**, or a click. Choosing the active
+name, installs or size option again reverses it. Packages without a measured
+size stay at the bottom of a size sort. Each tab keeps its own order; Discover
+starts with most installs first and the others with name.
+
 Use only trusted Brewfiles in Maintenance. Homebrew executes them as Ruby.
 
 ## Develop
