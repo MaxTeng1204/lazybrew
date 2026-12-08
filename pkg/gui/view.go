@@ -50,9 +50,9 @@ func (p palette) highlight() lipgloss.Style {
 
 const helpText = `Navigate
 
-  Tab / Shift+Tab, 1–6  Switch tabs
+  Tab / Shift+Tab      Next or previous tab
+  1–6                  Switch tabs from any pane
   ←/→, h/l             Move focus between the list, Details, and command log
-  j/k                  Outside the list, switch between Details and command log
   ↑/↓, j/k              Move or scroll
   PgUp / PgDn          Move a page
   Ctrl+u / Ctrl+d      Move half a page
@@ -481,7 +481,7 @@ func (m model) footer() []string {
 		if m.running {
 			keys = []shortcut{{"Enter", "send"}, {"Ctrl+C", "stop"}, {"PgUp/Dn", "scroll"}}
 		} else {
-			keys = []shortcut{{"↑/↓", "scroll"}, {"PgUp/Dn", "page"}, {"h/j/k/l", "pane"}, {"Esc", "back"}}
+			keys = []shortcut{{"↑/↓", "scroll"}, {"PgUp/Dn", "page"}, {"h/l", "pane"}, {"Esc", "back"}}
 		}
 	default:
 		for _, action := range m.actions() {

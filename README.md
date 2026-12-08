@@ -43,8 +43,8 @@ or **Tab** to return to the list, or **Esc** to clear the field while editing.
 Try searching for `ripgrep`. Select a result and press
 **Enter** again for Homebrew’s full package info. Use **Tab**, **Shift+Tab** or **1**–**6** to switch views
 and **?** to see available shortcuts. **h**/**l** (or **←**/**→**) move focus between
-the list, Details and the Command log, and outside the list **j**/**k** switch
-between Details and the Command log (the arrows still scroll); panes that hold more than fits show a
+the list, Details and the Command log, and **1**–**6** switch views from any
+pane; panes that hold more than fits show a
 scrollbar on their right border. The focused pane has an underlined title
 in its border. On an installed formula, **d** shows its dependency tree and
 **D** shows its installed dependents. Press **Ctrl+O** to focus and scroll

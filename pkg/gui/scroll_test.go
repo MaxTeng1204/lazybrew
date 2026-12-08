@@ -89,42 +89,31 @@ func TestScrollbarFollowsCommandLog(t *testing.T) {
 	}
 }
 
-func TestJAndKSwitchPanesOutsideTheList(t *testing.T) {
-	m := installedModel(t, 120, 30)
-	m.logTitle = "Update"
-	m.logView.SetContent(strings.Repeat("line\n", 100))
-
-	m = press(m, "l")
-	m = press(m, "j")
-	if !m.commandFocused() {
-		t.Fatal("j from Details should focus the command log")
-	}
-	if m.logView.YOffset() != 0 {
-		t.Fatal("j should switch panes, not scroll")
-	}
-	m = press(m, "k")
-	if !m.focusedDetails() {
-		t.Fatal("k from the command log should focus Details")
-	}
-	m = press(m, "k")
-	if !m.focusedDetails() {
-		t.Fatal("k from Details has no pane above and should stay put")
-	}
-	m = press(m, "j", "down")
-	if !m.commandFocused() || m.logView.YOffset() == 0 {
-		t.Fatal("the arrow keys should still scroll the focused pane")
-	}
-	m = press(m, "esc")
-	row, _ := m.selected()
-	m = press(m, "j")
-	if next, _ := m.selected(); m.mode != browseMode || next.Name == row.Name {
-		t.Fatal("j in the list should still move the selection")
+func TestTabNumbersWorkFromEveryPane(t *testing.T) {
+	for _, keys := range [][]string{{}, {"l"}, {"l", "l"}} {
+		m := installedModel(t, 120, 30)
+		m.logTitle = "Update"
+		m.logView.SetContent("done")
+		m = press(m, keys...)
+		m = press(m, "3")
+		if m.page != discoverPage || m.mode != browseMode {
+			t.Errorf("after %v, 3 should switch to Discover and focus its list: page %v mode %v", keys, m.page, m.mode)
+		}
 	}
 }
 
-func TestJAndKStillScrollTheHelp(t *testing.T) {
-	m := press(installedModel(t, 120, 30), "?", "j")
-	if m.mode != helpMode || m.output.YOffset() == 0 {
-		t.Fatalf("j should scroll the help popup: mode %v offset %d", m.mode, m.output.YOffset())
+func TestJAndKScrollTheFocusedPane(t *testing.T) {
+	m := installedModel(t, 120, 30)
+	m.logTitle = "Update"
+	m.logView.SetContent(strings.Repeat("line\n", 100))
+	m = press(m, "l", "l")
+	if !m.commandFocused() {
+		t.Fatal("the command log should be focused")
+	}
+	if m = press(m, "j"); !m.commandFocused() || m.logView.YOffset() == 0 {
+		t.Fatalf("j should scroll the command log, offset %d", m.logView.YOffset())
+	}
+	if m = press(m, "k"); m.logView.YOffset() != 0 {
+		t.Fatalf("k should scroll back up, offset %d", m.logView.YOffset())
 	}
 }

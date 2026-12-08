@@ -926,18 +926,6 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			if m.focusedDetails() {
 				m.focusCommandLog()
 			}
-		case "j", "k":
-			// Outside the list, j and k move between the right-hand panes; the arrows still scroll.
-			switch {
-			case m.mode == helpMode:
-				var cmd tea.Cmd
-				*output, cmd = output.Update(msg)
-				return cmd
-			case key == "j" && m.focusedDetails():
-				m.focusCommandLog()
-			case key == "k" && m.commandFocused():
-				m.focusDetails()
-			}
 		case "?":
 			if m.mode == helpMode {
 				m.mode = browseMode
@@ -947,6 +935,11 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		case "G", "end":
 			output.GotoBottom()
 		default:
+			// The tab numbers work from every pane, not just the list.
+			if m.mode == outputMode && len(key) == 1 && key[0] >= '1' && key[0] <= '6' {
+				m.mode = browseMode
+				return m.switchPage(page(key[0] - '1'))
+			}
 			var cmd tea.Cmd
 			*output, cmd = output.Update(msg)
 			return cmd
