@@ -143,7 +143,9 @@ printf '%s\n' "$4"
 		cmd := submitDiscoverSearch(&m, query)
 		m = runDiscoverSearch(t, m, cmd)
 	}
-	if got := discoverSearchCount(t, brew); got != 8 {
+	// The wget search in flight during the change is cancelled before brew starts, so only
+	// the initial ripgrep search and the two fresh searches run, two calls each.
+	if got := discoverSearchCount(t, brew); got != 6 {
 		t.Fatalf("both queries should be fetched again, got %d total calls", got)
 	}
 }
@@ -224,11 +226,11 @@ func TestDiscoverRanksByInstallCount(t *testing.T) {
 		{Name: "unknown", Kind: commands.Formula},
 	}
 	m.syncTable(false)
-	m = updateModel(m, installCountsLoaded{
+	m = updateModel(m, installCountsLoaded{counts: commands.InstallCounts{
 		"Formula/alpha": 2,
 		"Formula/beta":  10,
 		"Cask/beta":     5,
-	})
+	}})
 	if m.visible[0].Name != "beta" || m.visible[0].Kind != commands.Formula ||
 		m.visible[1].Name != "beta" || m.visible[1].Kind != commands.Cask ||
 		m.visible[2].Name != "alpha" || m.visible[3].Name != "unknown" {

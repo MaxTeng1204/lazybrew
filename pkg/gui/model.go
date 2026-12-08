@@ -60,11 +60,22 @@ type discoverResult struct {
 	rows  []commands.Entry
 }
 
-type installCountsLoaded commands.InstallCounts
+type installCountsLoaded struct {
+	counts commands.InstallCounts
+	err    error
+}
 type formulaSizeLoaded struct {
 	name, size string
 	generation uint64
 }
+
+// formulaSizeDue fires after the selection rests on a formula, so scrolling does not start a brew process per row.
+type formulaSizeDue struct {
+	name       string
+	generation uint64
+}
+
+const formulaSizeDelay = 250 * time.Millisecond
 
 type discoverSearchDue struct{ request uint64 }
 
@@ -87,6 +98,15 @@ type packageDetailsLoaded struct {
 	latest  string
 }
 
+// commandLogDue flushes output held back while a large log was refreshed recently.
+type commandLogDue struct{}
+
+const (
+	// Past this size, re-measuring the whole log costs milliseconds per refresh.
+	logThrottleSize    = 32 * 1024
+	logRefreshInterval = 100 * time.Millisecond
+)
+
 type commandFinished struct {
 	args []string
 	err  error
@@ -104,7 +124,10 @@ type model struct {
 	formulaSizes          map[string]string
 	formulaSizesPending   map[string]bool
 	formulaSizeGeneration uint64
-	countsRequested       bool
+	sizeDue               string
+	countsFailed          bool
+	searchCancel          context.CancelFunc
+	interrupted           bool
 	visible               []commands.Entry
 	table                 table.Model
 	input                 textinput.Model
@@ -128,6 +151,8 @@ type model struct {
 	cancelCommand         context.CancelFunc
 	commandInput          chan string
 	commandLog            string
+	logDirty, logFlushing bool
+	logRefreshed          time.Time
 	logCleaner            commandLogCleaner
 }
 
@@ -150,14 +175,18 @@ func NewModel(brew string) model {
 	m.pages[maintenancePage].loaded = true
 	// Init can start this request without mutating its copy of the model.
 	m.pages[installedPage].loading = true
-	m.countsRequested = true
 	m.boot = newBootState()
 	m.resize(80, 24)
 	return m
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, m.boot.spinner.Tick, tea.Tick(bootThemeTimeout, func(time.Time) tea.Msg { return bootThemeExpired{} }), readPage(m.brew, installedPage, 0, ""), func() tea.Msg { return installCountsLoaded(commands.ReadInstallCounts(context.Background())) })
+	return tea.Batch(tea.RequestBackgroundColor, m.boot.spinner.Tick, tea.Tick(bootThemeTimeout, func(time.Time) tea.Msg { return bootThemeExpired{} }), readPage(context.Background(), m.brew, installedPage, 0, ""), loadInstallCounts)
+}
+
+func loadInstallCounts() tea.Msg {
+	counts, err := commands.ReadInstallCounts(context.Background())
+	return installCountsLoaded{counts, err}
 }
 
 func (m *model) setTheme(background tea.BackgroundColorMsg) {
@@ -170,7 +199,7 @@ func (m *model) setTheme(background tea.BackgroundColorMsg) {
 	m.input.SetStyles(input)
 }
 
-func readPage(brew string, p page, request uint64, query string) tea.Cmd {
+func readPage(ctx context.Context, brew string, p page, request uint64, query string) tea.Cmd {
 	return func() tea.Msg {
 		msg := pageLoaded{page: p, request: request}
 		switch p {
@@ -179,7 +208,7 @@ func readPage(brew string, p page, request uint64, query string) tea.Cmd {
 		case outdatedPage:
 			msg.rows, msg.err = commands.OutdatedEntries(brew)
 		case discoverPage:
-			msg.rows, msg.err = commands.SearchEntries(brew, query)
+			msg.rows, msg.err = commands.SearchEntries(ctx, brew, query)
 		case servicesPage:
 			msg.rows, msg.err = commands.ServiceEntries(brew)
 		case tapsPage:
@@ -214,13 +243,29 @@ func (m *model) load(p page) tea.Cmd {
 	}
 	m.sequence++
 	state.request, state.loading = m.sequence, true
-	return readPage(m.brew, p, state.request, state.query)
+	ctx := context.Background()
+	if p == discoverPage {
+		m.cancelSearch()
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		m.searchCancel = cancel
+	}
+	return readPage(ctx, m.brew, p, state.request, state.query)
+}
+
+// cancelSearch stops the in-flight catalog search once a newer request replaces it.
+func (m *model) cancelSearch() {
+	if m.searchCancel != nil {
+		m.searchCancel()
+		m.searchCancel = nil
+	}
 }
 
 func (m *model) searchDiscover() tea.Cmd {
 	state := &m.pages[discoverPage]
 	for _, result := range m.discoverCache {
 		if result.query == state.query {
+			m.cancelSearch()
 			m.sequence++
 			state.request, state.loaded, state.loading = m.sequence, true, false
 			// Loading package details edits the displayed rows in place.
@@ -245,10 +290,6 @@ func (m *model) switchPage(p page) tea.Cmd {
 		m.resize(m.width, m.height)
 	}
 	state := m.pages[p]
-	if p == discoverPage && !m.countsRequested {
-		m.countsRequested = true
-		return tea.Batch(m.load(p), func() tea.Msg { return installCountsLoaded(commands.ReadInstallCounts(context.Background())) })
-	}
 	if !state.loading && !state.loaded {
 		return m.load(p)
 	}
@@ -258,6 +299,10 @@ func (m *model) switchPage(p page) tea.Cmd {
 func (m *model) refresh() tea.Cmd {
 	if m.page == discoverPage {
 		m.forgetDiscoverResult(m.pages[discoverPage].query)
+		if m.countsFailed {
+			// Ctrl+R is also the retry for a failed analytics download.
+			return tea.Batch(m.load(discoverPage), loadInstallCounts)
+		}
 		return m.load(discoverPage)
 	}
 	if m.pages[m.page].loading {
@@ -280,6 +325,7 @@ func (m *model) refreshAfterCommand() tea.Cmd {
 	m.formulaSizes = nil
 	m.formulaSizesPending = nil
 	m.formulaSizeGeneration++
+	m.cancelSearch()
 	for _, p := range []page{installedPage, outdatedPage, discoverPage, servicesPage, tapsPage} {
 		m.sequence++
 		state := &m.pages[p]
@@ -422,19 +468,31 @@ func (m *model) showOutput(title, body string) {
 
 func (m *model) runCommand(a action) tea.Cmd {
 	m.pending = a
-	m.commandLog = ""
+	m.commandLog, m.logDirty, m.logRefreshed = "", false, time.Time{}
 	m.logCleaner = commandLogCleaner{}
 	m.logTitle = a.label
 	m.logView.SetContent(commands.ShowCommand(a.args))
 	m.logView.GotoBottom()
 	m.mode, m.commandPane = outputMode, true
-	m.running = true
+	m.running, m.interrupted = true, false
 	m.notice = "Running " + commands.ShowCommand(a.args) + "…"
 	layout := m.layout(len(m.footer()))
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancelCommand = cancel
 	m.commandInput = make(chan string, 64)
 	return startCommand(ctx, m.commandInput, m.brew, slices.Clone(a.args), layout.right-4, layout.commandHeight-2)
+}
+
+func (m *model) flushCommandLog() {
+	if !m.logDirty {
+		return
+	}
+	follow := m.logView.AtBottom()
+	m.logView.SetContent(commands.ShowCommand(m.pending.args) + "\n\n" + m.commandLog)
+	if follow {
+		m.logView.GotoBottom()
+	}
+	m.logDirty, m.logRefreshed = false, time.Now()
 }
 
 func (m *model) writeCommand(input string) {
@@ -485,14 +543,24 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.output.SetContent(body)
 		}
 	case installCountsLoaded:
-		m.boot.complete(bootAnalytics, nil)
-		m.installCounts = commands.InstallCounts(msg)
+		m.boot.complete(bootAnalytics, msg.err)
+		m.countsFailed = msg.err != nil
+		if len(msg.counts) > 0 || m.installCounts == nil {
+			m.installCounts = msg.counts
+		}
 		if m.focusedDetails() {
 			_, body := m.summary(m.output.Width())
 			m.output.SetContent(body)
 		}
 		if m.page == discoverPage {
 			m.syncTable(true)
+		}
+	case formulaSizeDue:
+		if row, selected := m.selected(); selected && msg.generation == m.formulaSizeGeneration && row.Name == msg.name {
+			cmd = m.startFormulaSize(row)
+		}
+		if m.sizeDue == msg.name {
+			m.sizeDue = ""
 		}
 	case discoverSearchDue:
 		if m.pages[discoverPage].request == msg.request {
@@ -538,7 +606,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if output == "" {
 			break
 		}
-		follow := m.logView.AtBottom()
 		m.commandLog += output
 		// shortcut: retain the latest 256 KiB, add disk-backed history if full build logs are needed.
 		if len(m.commandLog) > commandLogLimit {
@@ -548,11 +615,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.commandLog = m.commandLog[start:]
 		}
-		m.logView.SetContent(commands.ShowCommand(m.pending.args) + "\n\n" + m.commandLog)
-		if follow {
-			m.logView.GotoBottom()
+		m.logDirty = true
+		if len(m.commandLog) <= logThrottleSize || time.Since(m.logRefreshed) >= logRefreshInterval {
+			m.flushCommandLog()
+		} else if !m.logFlushing {
+			m.logFlushing = true
+			cmd = tea.Batch(cmd, tea.Tick(logRefreshInterval, func(time.Time) tea.Msg { return commandLogDue{} }))
 		}
+	case commandLogDue:
+		m.logFlushing = false
+		m.flushCommandLog()
 	case commandFinished:
+		m.flushCommandLog()
 		follow := m.logView.AtBottom()
 		m.running = false
 		m.command = nil
@@ -627,15 +701,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) loadFormulaSize(row commands.Entry, selected bool) tea.Cmd {
-	if !selected || !row.Installed || row.Kind != commands.Formula {
+	if !selected || !m.needsFormulaSize(row) || m.sizeDue == row.Name {
+		return nil
+	}
+	m.sizeDue = row.Name
+	name, generation := row.Name, m.formulaSizeGeneration
+	return tea.Tick(formulaSizeDelay, func(time.Time) tea.Msg { return formulaSizeDue{name, generation} })
+}
+
+func (m model) needsFormulaSize(row commands.Entry) bool {
+	if !row.Installed || row.Kind != commands.Formula {
+		return false
+	}
+	_, known := m.formulaSizes[row.Name]
+	return !known && !m.formulaSizesPending[row.Name]
+}
+
+func (m *model) startFormulaSize(row commands.Entry) tea.Cmd {
+	if !m.needsFormulaSize(row) {
 		return nil
 	}
 	if m.formulaSizes == nil {
 		m.formulaSizes = make(map[string]string)
 		m.formulaSizesPending = make(map[string]bool)
-	}
-	if _, ok := m.formulaSizes[row.Name]; ok || m.formulaSizesPending[row.Name] {
-		return nil
 	}
 	m.formulaSizesPending[row.Name] = true
 	brew, name, generation := m.brew, row.Name, m.formulaSizeGeneration
@@ -681,12 +769,22 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		switch key {
 		case "ctrl+c":
-			if m.command == nil {
+			switch {
+			case m.command == nil || m.interrupted:
+				// A command that ignored the first Ctrl+C is killed after forceStopDelay.
 				if m.cancelCommand != nil {
 					m.cancelCommand()
+					if m.command != nil {
+						m.notice = "Stopping " + commands.ShowCommand(m.pending.args) + "…"
+					}
 				}
-			} else if err := m.command.interrupt(); err != nil && !errors.Is(err, os.ErrClosed) {
-				m.notice = commands.PlainOutput(fmt.Sprintf("Could not interrupt command: %v", err))
+			default:
+				m.interrupted = true
+				if err := m.command.interrupt(); err != nil && !errors.Is(err, os.ErrClosed) {
+					m.notice = commands.PlainOutput(fmt.Sprintf("Could not interrupt command: %v", err))
+				} else {
+					m.notice = "Interrupting " + commands.ShowCommand(m.pending.args) + "… Ctrl+C again to force stop"
+				}
 			}
 		case "pgup", "pgdown", "home", "end":
 			if key == "home" {

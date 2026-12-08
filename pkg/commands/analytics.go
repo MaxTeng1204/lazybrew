@@ -3,7 +3,9 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,59 +15,68 @@ import (
 
 type InstallCounts map[string]uint64
 
-func ReadInstallCounts(ctx context.Context) InstallCounts {
-	result := make(InstallCounts)
-	var mu sync.Mutex
-	var group sync.WaitGroup
+const analyticsBase = "https://formulae.brew.sh/api/analytics/"
+
+// ReadInstallCounts returns every count it could read, plus an error for each source that failed.
+func ReadInstallCounts(ctx context.Context) (InstallCounts, error) {
+	return readInstallCounts(ctx, analyticsBase)
+}
+
+func readInstallCounts(ctx context.Context, base string) (InstallCounts, error) {
 	client := &http.Client{Timeout: 12 * time.Second}
-	for _, item := range []struct{ kind, category string }{{Formula, "install"}, {Cask, "cask-install"}} {
+	var counts [2]InstallCounts
+	var errs [2]error
+	var group sync.WaitGroup
+	for i, item := range []struct{ kind, category string }{{Formula, "install"}, {Cask, "cask-install"}} {
 		group.Go(func() {
-			url := "https://formulae.brew.sh/api/analytics/" + item.category + "/30d.json"
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-			if err != nil {
-				return
-			}
-			resp, err := client.Do(req)
-			if err != nil {
-				return
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode != http.StatusOK {
-				return
-			}
-			var data struct {
-				Items []struct {
-					Formula string
-					Cask    string
-					Count   string
-				}
-			}
-			if json.NewDecoder(resp.Body).Decode(&data) != nil {
-				return
-			}
-			counts := make(InstallCounts)
-			for _, row := range data.Items {
-				name := row.Formula
-				if item.kind == Cask {
-					name = row.Cask
-				}
-				if !ValidIdentifier(name, 1) {
-					continue
-				}
-				count, err := strconv.ParseUint(strings.ReplaceAll(row.Count, ",", ""), 10, 64)
-				if err == nil {
-					counts[item.kind+"/"+name] = count
-				}
-			}
-			mu.Lock()
-			for name, count := range counts {
-				result[name] = count
-			}
-			mu.Unlock()
+			counts[i], errs[i] = fetchInstallCounts(ctx, client, base+item.category+"/30d.json", item.kind)
 		})
 	}
 	group.Wait()
-	return result
+	result := make(InstallCounts)
+	for _, c := range counts {
+		maps.Copy(result, c)
+	}
+	return result, errors.Join(errs[:]...)
+}
+
+func fetchInstallCounts(ctx context.Context, client *http.Client, url, kind string) (InstallCounts, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s: %s", url, resp.Status)
+	}
+	var data struct {
+		Items []struct {
+			Formula string
+			Cask    string
+			Count   string
+		}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+		return nil, fmt.Errorf("%s: %w", url, err)
+	}
+	counts := make(InstallCounts)
+	for _, row := range data.Items {
+		name := row.Formula
+		if kind == Cask {
+			name = row.Cask
+		}
+		if !ValidIdentifier(name, 1) {
+			continue
+		}
+		if count, err := strconv.ParseUint(strings.ReplaceAll(row.Count, ",", ""), 10, 64); err == nil {
+			counts[kind+"/"+name] = count
+		}
+	}
+	return counts, nil
 }
 
 func FormatInstallCount(count uint64) string {

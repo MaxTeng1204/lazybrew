@@ -73,7 +73,8 @@ const helpText = `Navigate
 The footer shows common actions; this help includes every action for the selection.
 Use y to confirm a command or Esc to cancel.
 Commands run below Details. Type responses and press Enter to send them.
-While running, Ctrl+C interrupts and PgUp/PgDn or Home/End scroll the output.
+While running, Ctrl+C interrupts (press it again to force a stop) and PgUp/PgDn or
+Home/End scroll the output.
 Esc returns to browsing after completion.`
 
 func (m model) keyboardHelp() string {
