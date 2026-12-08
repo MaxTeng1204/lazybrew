@@ -192,6 +192,7 @@ const (
 	versionColumn
 	installsColumn
 	sizeColumn
+	updatedColumn
 )
 
 type listColumn struct {
@@ -218,8 +219,13 @@ func (m model) listColumns() []listColumn {
 	case maintenancePage:
 		title = "  Command"
 	default:
-		// Kept in priority order (Version, Size, Installs); a narrow pane drops the last ones first.
-		optional := []listColumn{{versionColumn, " Version", 12}, {sizeColumn, " Size", 11}, {installsColumn, " Installs", 9}}
+		// Kept in priority order (Version, Updated, Size, Installs); a narrow pane drops the last ones first.
+		// Updated needs an install receipt, so it only appears for installed packages.
+		optional := []listColumn{{versionColumn, " Version", 12}}
+		if m.page == installedPage || m.page == outdatedPage {
+			optional = append(optional, listColumn{updatedColumn, " Updated", 11})
+		}
+		optional = append(optional, listColumn{sizeColumn, " Size", 11}, listColumn{installsColumn, " Installs", 9})
 		kept := map[columnKind]listColumn{}
 		used := 0
 		for _, column := range optional {
@@ -229,7 +235,7 @@ func (m model) listColumns() []listColumn {
 			}
 		}
 		columns := []listColumn{{nameColumn, title, width - used}}
-		for _, kind := range []columnKind{versionColumn, installsColumn, sizeColumn} {
+		for _, kind := range []columnKind{updatedColumn, versionColumn, installsColumn, sizeColumn} {
 			if column, ok := kept[kind]; ok {
 				columns = append(columns, column)
 			}
@@ -292,6 +298,13 @@ func (m model) cell(kind columnKind, row commands.Entry) string {
 			version = "✓ " + version
 		}
 		return " " + version
+	case updatedColumn:
+		if seconds, ok := m.installedTime(row); ok {
+			return " " + time.Unix(seconds, 0).Format("2006-01-02")
+		} else if m.sizesLoading && row.Installed {
+			return " …"
+		}
+		return " N/A"
 	case installsColumn:
 		text := "-"
 		if count, ok := m.installCounts[row.Kind+"/"+row.Name]; ok {

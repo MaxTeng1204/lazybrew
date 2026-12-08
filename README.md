@@ -76,11 +76,12 @@ The demo uses sample Homebrew data. See the [recording script](docs/demo/record.
 
 The package list takes two thirds of the screen and shows an icon, **Version**,
 **Installs** (Homebrew’s 30-day installation counts) and **Size** for each
-package. The icons are [Nerd Font](https://www.nerdfonts.com/) glyphs, so use a
+package. Installed and Outdated also show **Updated**, the date Homebrew last
+installed or upgraded the package, between the name and Version. The icons are [Nerd Font](https://www.nerdfonts.com/) glyphs, so use a
 Nerd Font in your terminal. Size is the disk usage of all installed versions of
 a formula, and of a cask’s app; it reads **N/A** for packages that are not
 installed or cannot be measured. On narrow panes the list drops Installs, then
-Size, then Version to keep names readable. If the analytics
+Size, then Updated, then Version to keep names readable. If the analytics
 download fails, the startup step shows **Failed** and **Ctrl+R** on Discover
 retries it.
 
