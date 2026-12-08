@@ -29,12 +29,12 @@ func bootLine(t *testing.T, m model, name string) string {
 }
 
 func TestStartupScreenShowsStepProgress(t *testing.T) {
-	for _, size := range []tea.WindowSizeMsg{{Width: minTerminalWidth, Height: minTerminalHeight}, {Width: 120, Height: 40}} {
+	for _, size := range []tea.WindowSizeMsg{{Width: minTerminalWidth, Height: minTerminalHeight}, {Width: 80, Height: 16}, {Width: 120, Height: 40}} {
 		m := updateModel(NewModel("/unused/brew"), size)
 		if !m.boot.active {
 			t.Fatal("startup screen is not shown at boot")
 		}
-		if got := len(strings.Split(m.render(), "\n")); got != size.Height {
+		if got := len(strings.Split(m.render(), "\n")); got > size.Height {
 			t.Errorf("%dx%d startup screen has %d rows", size.Width, size.Height, got)
 		}
 		for line := range strings.Lines(ansi.Strip(m.render())) {
@@ -46,22 +46,29 @@ func TestStartupScreenShowsStepProgress(t *testing.T) {
 			t.Errorf("Homebrew step = %q", line)
 		}
 		for _, name := range bootStepNames[bootTheme:] {
-			if line := bootLine(t, m, name); !strings.Contains(line, "Loading") {
+			if line := bootLine(t, m, name); !strings.HasSuffix(strings.TrimSpace(line), "...") {
 				t.Errorf("%s step = %q", name, line)
 			}
 		}
-		bootLine(t, m, "Loading 1/4")
+		bootLine(t, m, "Loading...")
+		if size.Width >= 47 {
+			bootLine(t, m, "█████")
+		} else {
+			bootLine(t, m, "LAZYBREW")
+		}
 
 		m = updateModel(m, tea.BackgroundColorMsg{})
 		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
-		bootLine(t, m, "Loading 3/4")
 		if line := bootLine(t, m, "Read installed packages"); !strings.Contains(line, "Completed") {
 			t.Errorf("installed step = %q", line)
 		}
 
 		updated, cmd := m.Update(installCountsLoaded{})
 		m = updated.(model)
-		bootLine(t, m, "Completed")
+		if line := bootLine(t, m, "Load install analytics"); !strings.Contains(line, "[4/4]") || !strings.Contains(line, "Completed") {
+			t.Errorf("analytics step = %q", line)
+		}
+		bootLine(t, m, "✓ Completed")
 		if !m.boot.active || !m.boot.finishing || cmd == nil {
 			t.Fatal("finished startup did not schedule dismissal")
 		}
@@ -87,6 +94,18 @@ func TestStartupScreenMarksFailuresAndThemeTimeout(t *testing.T) {
 	m = updateModel(m, pageLoaded{page: installedPage, request: 99})
 	if m.boot.steps[bootInstalled] != bootLoading {
 		t.Error("stale installed read completed the startup step")
+	}
+}
+
+func TestStartupSpinnerStopsAfterStartup(t *testing.T) {
+	m := NewModel("/unused/brew")
+	tick := m.boot.spinner.Tick()
+	if _, cmd := m.Update(tick); cmd == nil {
+		t.Fatal("spinner does not animate on the startup screen")
+	}
+	m.boot.active = false
+	if _, cmd := m.Update(tick); cmd != nil {
+		t.Fatal("spinner keeps ticking after the startup screen closes")
 	}
 }
 

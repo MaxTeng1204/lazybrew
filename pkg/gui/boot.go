@@ -5,8 +5,10 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type bootStep int
@@ -39,13 +41,14 @@ const (
 type bootState struct {
 	active, finishing bool
 	steps             [bootStepCount]bootStatus
+	spinner           spinner.Model
 }
 
 type bootThemeExpired struct{}
 type bootFinished struct{}
 
 func newBootState() bootState {
-	b := bootState{active: true}
+	b := bootState{active: true, spinner: spinner.New(spinner.WithSpinner(spinner.Dot))}
 	// main locates brew before the UI starts.
 	b.steps[bootHomebrew] = bootCompleted
 	return b
@@ -90,29 +93,66 @@ func (m *model) bootKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (m model) bootView() string {
-	status := func(s bootStatus) string {
-		switch s {
-		case bootCompleted:
-			return m.theme.highlight().Render("Completed")
-		case bootFailed:
-			return heading.Render("Failed")
-		default:
-			return lipgloss.NewStyle().Foreground(m.theme.gold).Render("Loading…")
+// Each letter is five cells wide on five rows.
+var logoGlyphs = map[rune][5]string{
+	'L': {"█    ", "█    ", "█    ", "█    ", "█████"},
+	'A': {" ███ ", "█   █", "█████", "█   █", "█   █"},
+	'Z': {"█████", "   █ ", "  █  ", " █   ", "█████"},
+	'Y': {"█   █", " █ █ ", "  █  ", "  █  ", "  █  "},
+	'B': {"████ ", "█   █", "████ ", "█   █", "████ "},
+	'R': {"████ ", "█   █", "████ ", "█  █ ", "█   █"},
+	'E': {"█████", "█    ", "████ ", "█    ", "█████"},
+	'W': {"█   █", "█   █", "█ █ █", "██ ██", "█   █"},
+}
+
+func bootLogo() []string {
+	var rows [5]string
+	for i, letter := range "LAZYBREW" {
+		for row := range rows {
+			if i > 0 {
+				rows[row] += " "
+			}
+			rows[row] += logoGlyphs[letter][row]
 		}
 	}
+	return rows[:]
+}
+
+func (m model) bootView() string {
+	logo := m.theme.highlight()
 	done := m.boot.completed()
-	summary := fmt.Sprintf("Loading %d/%d", done, bootStepCount)
-	hint := "Esc skip · q quit"
-	if done == int(bootStepCount) {
-		summary, hint = "Completed", "Starting…"
-	}
-	lines := []string{heading.Render(summary), ""}
+	var steps []string
 	for step, name := range bootStepNames {
-		lines = append(lines, fmt.Sprintf("%-25s %s", name, status(m.boot.steps[step])))
+		line := fmt.Sprintf("[%d/%d] %s...", step+1, bootStepCount, name)
+		switch m.boot.steps[step] {
+		case bootCompleted:
+			line += logo.Render("Completed")
+		case bootFailed:
+			line += heading.Render("Failed")
+		}
+		steps = append(steps, line)
 	}
-	lines = append(lines, "", lipgloss.NewStyle().Foreground(m.theme.border).Render(hint))
-	width := min(48, m.width)
-	panel := m.panel(strings.TrimSpace(appHeading), strings.Join(lines, "\n"), width, len(lines)+2, true)
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, panel)
+	spin := m.boot.spinner
+	spin.Style = logo
+	status := spin.View() + "Loading..." // Dot frames end with a space.
+	if done == int(bootStepCount) {
+		status = logo.Render("✓") + " Completed"
+	}
+	hint := lipgloss.NewStyle().Foreground(m.theme.border).Faint(m.theme.border == nil).Render("Esc skip · q quit")
+
+	title := []string{heading.Foreground(m.theme.gold).Render(strings.TrimSpace(appHeading))}
+	if art := bootLogo(); ansi.StringWidth(art[0])+2 <= m.width && len(art)+len(steps)+7 <= m.height {
+		title = art
+		for i, row := range title {
+			title[i] = logo.Render(row)
+		}
+	}
+	lines := append([]string{""}, title...)
+	lines = append(lines, "")
+	lines = append(lines, steps...)
+	lines = append(lines, "", status, "", hint)
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(" "+line, m.width, "…")
+	}
+	return strings.Join(lines, "\n")
 }
