@@ -225,7 +225,7 @@ func (m model) listColumns() []listColumn {
 		if m.page == installedPage || m.page == outdatedPage {
 			optional = append(optional, listColumn{updatedColumn, " Updated", 16}) // Wider than its text so the date sits further left, clear of Version.
 		}
-		optional = append(optional, listColumn{sizeColumn, " Size", 11}, listColumn{installsColumn, " Installs", 9})
+		optional = append(optional, listColumn{sizeColumn, " Size", 11}, listColumn{installsColumn, " Installs (30d)", 15})
 		kept := map[columnKind]listColumn{}
 		used := 0
 		for _, column := range optional {

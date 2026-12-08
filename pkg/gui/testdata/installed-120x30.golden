@@ -4,10 +4,10 @@
 │ / Search packages                                                                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Installed · 3 ──────────────────────────────────────────────────────────────╮╭─ Details ────────────────────────────╮
-│   Package                    Updated         Version     Installs       Size ││ git                                  █
-│  git                        2023-11-14      • 2.54          1.2M   50.0 MiB ││ Distributed revision control system  █
-│  ripgrep                    2023-07-22      14.1.1         98.8k    6.0 MiB ││                                      █
-│  rectangle                  N/A             0.80           12.3k   12.0 MiB ││ Kind        Formula · pinned         █
+│   Package              Updated         Version     Installs (30d)       Size ││ git                                  █
+│  git                  2023-11-14      • 2.54                1.2M   50.0 MiB ││ Distributed revision control system  █
+│  ripgrep              2023-07-22      14.1.1               98.8k    6.0 MiB ││                                      █
+│  rectangle            N/A             0.80                 12.3k   12.0 MiB ││ Kind        Formula · pinned         █
 │                                                                              ││ Reason      Installed by request     █
 │                                                                              ││ Installed   2.54                     ░
 │                                                                              ││ Available   2.55                     ░
