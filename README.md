@@ -41,8 +41,10 @@ The muted hint disappears when you focus the field.
 Press **Ctrl+F** from any tab to go straight to catalog search. Press **Enter**
 or **Tab** to return to the list, or **Esc** to clear the field while editing.
 Try searching for `ripgrep`. Select a result and press
-**Enter** again for Homebrew’s full package info. Use **Tab** to switch views
-and **?** to see available shortcuts. The focused pane has an underlined title
+**Enter** again for Homebrew’s full package info. Use **Tab**, **Shift+Tab** or **1**–**6** to switch views
+and **?** to see available shortcuts. **h**/**l** (or **←**/**→**) move focus between
+the list, Details and the Command log; panes that hold more than fits show a
+scrollbar on their right border. The focused pane has an underlined title
 in its border. On an installed formula, **d** shows its dependency tree and
 **D** shows its installed dependents. Press **Ctrl+O** to focus and scroll
 Details, then **Esc** to return. You can also click between Details and the

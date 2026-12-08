@@ -895,8 +895,18 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case outputMode, helpMode:
 		output := m.activeOutput()
 		switch key {
-		case "esc", "h", "q":
+		case "esc", "q":
 			m.mode = browseMode
+		case "h", "left":
+			if m.commandFocused() && m.mode != helpMode {
+				m.focusDetails()
+			} else {
+				m.mode = browseMode
+			}
+		case "l", "right":
+			if m.focusedDetails() {
+				m.focusCommandLog()
+			}
 		case "?":
 			if m.mode == helpMode {
 				m.mode = browseMode
@@ -951,10 +961,12 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch key {
 	case "q":
 		return tea.Quit
-	case "l", "tab", "right":
+	case "tab":
 		return m.switchPage((m.page + 1) % pageCount)
-	case "h", "shift+tab", "left":
+	case "shift+tab":
 		return m.switchPage((m.page + pageCount - 1) % pageCount)
+	case "l", "right":
+		m.focusDetails()
 	case "?":
 		m.showOutput("Keyboard help", m.keyboardHelp())
 		m.mode = helpMode

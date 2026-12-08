@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/table"
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/MaxTeng1204/lazybrew/pkg/commands"
@@ -48,8 +49,8 @@ func (p palette) highlight() lipgloss.Style {
 
 const helpText = `Navigate
 
-  Tab / Shift+Tab      Next or previous tab
-  ←/→, h/l, 1–6         Switch tabs
+  Tab / Shift+Tab, 1–6  Switch tabs
+  ←/→, h/l             Move focus between the list, Details, and command log
   ↑/↓, j/k              Move or scroll
   PgUp / PgDn          Move a page
   Ctrl+u / Ctrl+d      Move half a page
@@ -69,7 +70,7 @@ const helpText = `Navigate
   Ctrl+R               Reload the current listing
   ?                    Open or close keyboard help
   e                    Read a listing error
-  Esc, h, q            Leave command output
+  Esc, q               Leave command output
   q, Ctrl+C            Quit from the main view
 
 The footer shows common actions; this help includes every action for the selection.
@@ -386,7 +387,8 @@ func (m model) render() string {
 	if m.mode == helpMode {
 		width, height := m.helpSize()
 		title := fmt.Sprintf("Keybindings · %s · %d%%", pageNames[m.page], int(m.output.ScrollPercent()*100))
-		return m.overlay(m.panel(title, m.output.View()+"\n\n"+m.theme.highlight().Render("↑/↓")+" scroll · "+m.theme.highlight().Render("Esc/q/?")+" close", width, height, true), width, height)
+		help := m.panel(title, m.output.View()+"\n\n"+m.theme.highlight().Render("↑/↓")+" scroll · "+m.theme.highlight().Render("Esc/q/?")+" close", width, height, true)
+		return m.overlay(m.scrollbar(help, viewportScroll(m.output)), width, height)
 	}
 	if m.mode == sortingMode {
 		width, height := m.sortPopupSize()
@@ -398,24 +400,26 @@ func (m model) render() string {
 
 	detailTitle, detail := m.detailView(layout, layout.detailHeight)
 	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused() && !m.searchFocused()
-	right := m.panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused)
+	right := m.scrollbar(m.panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused), m.detailScroll(layout))
 	title, log := "Command log", m.inventorySummary()
+	var logScroll scroll
 	switch {
 	case m.mode == confirmMode:
 		title += " · " + m.outputTitle
-		log = m.output.View()
+		log, logScroll = m.output.View(), viewportScroll(m.output)
 	case m.logTitle != "":
 		title += " · " + m.logTitle
-		log = m.logView.View()
+		log, logScroll = m.logView.View(), viewportScroll(m.logView)
 	}
 	if m.running {
 		title += " · Running"
 	}
-	log = m.panel(title, log, layout.right, layout.commandHeight, m.mode == confirmMode || m.commandFocused())
+	log = m.scrollbar(m.panel(title, log, layout.right, layout.commandHeight, m.mode == confirmMode || m.commandFocused()), logScroll)
 	body := right + "\n" + log
 	if layout.listHeight > 0 {
 		listTitle, list := m.listView()
-		left := m.panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
+		left := m.scrollbar(m.panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode),
+			scroll{total: len(m.visible), offset: m.listOffset, visible: m.table.Height(), header: 1})
 		if layout.wide {
 			body = lipgloss.JoinHorizontal(lipgloss.Top, left, body)
 		} else {
@@ -462,7 +466,7 @@ func (m model) footer() []string {
 		if m.running {
 			keys = []shortcut{{"Enter", "send"}, {"Ctrl+C", "stop"}, {"PgUp/Dn", "scroll"}}
 		} else {
-			keys = []shortcut{{"↑/↓", "scroll"}, {"PgUp/Dn", "page"}, {"Esc", "back"}}
+			keys = []shortcut{{"↑/↓", "scroll"}, {"PgUp/Dn", "page"}, {"h/l", "pane"}, {"Esc", "back"}}
 		}
 	default:
 		for _, action := range m.actions() {
@@ -482,7 +486,7 @@ func (m model) footer() []string {
 		if m.page == discoverPage {
 			hint = "search"
 		}
-		keys = []shortcut{{"Tab", "tabs"}, {"↑/↓", "move"}, {"/", hint}}
+		keys = []shortcut{{"Tab", "tabs"}, {"↑/↓", "move"}, {"l", "details"}, {"/", hint}}
 		if m.sortable() {
 			keys = append(keys, shortcut{"S", "sort"})
 		}
@@ -717,4 +721,45 @@ func (m model) inventorySummary() string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// scroll describes how much of a pane's content is on screen.
+type scroll struct {
+	total, offset, visible int
+	header                 int // border rows under the title that stay fixed, such as a table header
+}
+
+func viewportScroll(v viewport.Model) scroll {
+	return scroll{total: v.TotalLineCount(), offset: v.YOffset(), visible: v.VisibleLineCount()}
+}
+
+// detailScroll mirrors the choice detailView makes between the summary and the output viewport.
+func (m model) detailScroll(l layout) scroll {
+	switch {
+	case m.mode == browseMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused():
+		_, body := m.summary(l.right - 4)
+		lines := strings.Count(body, "\n") + 1
+		return scroll{total: lines, offset: detailScrollOffset(m.detailOffset, lines, l.detailHeight), visible: l.detailHeight - 2}
+	case m.mode == inputMode:
+		return scroll{}
+	default:
+		return viewportScroll(m.output)
+	}
+}
+
+// scrollbar draws a thumb over the right border of a rendered panel when its content does not fit.
+func (m model) scrollbar(panel string, s scroll) string {
+	lines := strings.Split(panel, "\n")
+	track := len(lines) - 2 - s.header
+	if s.visible <= 0 || s.total <= s.visible || track < 1 {
+		return panel
+	}
+	size := min(track, max(1, track*s.visible/s.total))
+	start := (track - size) * min(max(s.offset, 0), s.total-s.visible) / (s.total - s.visible)
+	thumb := m.theme.highlight().Render("┃")
+	for i := start; i < start+size; i++ {
+		line := lines[1+s.header+i]
+		lines[1+s.header+i] = ansi.Truncate(line, ansi.StringWidth(line)-1, "") + thumb
+	}
+	return strings.Join(lines, "\n")
 }
