@@ -301,7 +301,7 @@ func (m model) cell(kind columnKind, row commands.Entry) string {
 	case updatedColumn:
 		if seconds, ok := m.installedTime(row); ok {
 			return " " + time.Unix(seconds, 0).Format("2006-01-02")
-		} else if m.sizesLoading && row.Installed {
+		} else if m.timesLoading && row.Installed {
 			return " …"
 		}
 		return " N/A"

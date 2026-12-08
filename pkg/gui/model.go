@@ -79,9 +79,14 @@ type installCountsLoaded struct {
 	err    error
 }
 type installedSizesLoaded struct {
-	times   map[string]int64
 	request uint64
 	sizes   map[string]uint64
+}
+
+// installedTimesLoaded arrives before the sizes because reading receipts is far cheaper than measuring disks.
+type installedTimesLoaded struct {
+	request uint64
+	times   map[string]int64
 }
 
 type discoverSearchDue struct{ request uint64 }
@@ -132,6 +137,7 @@ type model struct {
 	sizes                 map[string]uint64
 	updated               map[string]int64
 	sizesLoading          bool
+	timesLoading          bool
 	sizesRequest          uint64
 	sizesCancel           context.CancelFunc
 	countsFailed          bool
@@ -185,8 +191,11 @@ func NewModel(brew string) model {
 		m.pages[maintenancePage].rows = append(m.pages[maintenancePage].rows, commands.Entry{Name: a.label})
 	}
 	m.pages[maintenancePage].loaded = true
-	// Discover has always ranked by popularity.
+	// Discover ranks by popularity; the installed lists show the latest changes first.
+	// Until the install receipts load every date is unknown, so rows stay in name order.
 	m.sorts[discoverPage] = sortSpec{key: sortInstalls}
+	m.sorts[installedPage] = sortSpec{key: sortUpdated}
+	m.sorts[outdatedPage] = sortSpec{key: sortUpdated}
 	// Init can start this request without mutating its copy of the model.
 	m.pages[installedPage].loading = true
 	m.boot = newBootState()
@@ -572,8 +581,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize(msg.Width, msg.Height)
 	case installedSizesLoaded:
 		if msg.request == m.sizesRequest {
-			m.sizes, m.updated, m.sizesLoading = msg.sizes, msg.times, false
+			m.sizes, m.sizesLoading = msg.sizes, false
 			m.syncTable(true)
+		}
+	case installedTimesLoaded:
+		if msg.request == m.sizesRequest {
+			m.updated, m.timesLoading = msg.times, false
+			// A list nobody has scrolled yet should open on its newest rows, not on the row that used to be first.
+			m.syncTable(m.table.Cursor() > 0 || m.listOffset > 0)
 		}
 	case installCountsLoaded:
 		m.boot.complete(bootAnalytics, msg.err)
@@ -759,13 +774,18 @@ func (m *model) loadSizes() tea.Cmd {
 	var ctx context.Context
 	ctx, m.sizesCancel = context.WithCancel(context.Background())
 	m.sizesRequest++
-	m.sizesLoading = true
+	m.sizesLoading, m.timesLoading = true, true
 	request, brew := m.sizesRequest, m.brew
-	return func() tea.Msg {
-		sizes, _ := commands.InstalledSizes(ctx, brew)
-		times, _ := commands.InstalledTimes(ctx, brew)
-		return installedSizesLoaded{request: request, sizes: sizes, times: times}
-	}
+	return tea.Batch(
+		func() tea.Msg {
+			times, _ := commands.InstalledTimes(ctx, brew)
+			return installedTimesLoaded{request: request, times: times}
+		},
+		func() tea.Msg {
+			sizes, _ := commands.InstalledSizes(ctx, brew)
+			return installedSizesLoaded{request: request, sizes: sizes}
+		},
+	)
 }
 
 func (m *model) loadSelectedDetails(row commands.Entry, selected bool) tea.Cmd {

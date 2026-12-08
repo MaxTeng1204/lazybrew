@@ -231,7 +231,7 @@ func TestCommandLogShowsInventoryBeforeAnyCommand(t *testing.T) {
 
 func TestUpdatedColumnSitsBetweenPackageAndVersionOnInstalledAndOutdated(t *testing.T) {
 	m := installedModel(t, 140, 30)
-	m = updateModel(m, installedSizesLoaded{request: m.sizesRequest, times: map[string]int64{"Formula/git": 1_700_000_000}})
+	m = updateModel(m, installedTimesLoaded{request: m.sizesRequest, times: map[string]int64{"Formula/git": 1_700_000_000}})
 	var kinds []columnKind
 	for _, column := range m.listColumns() {
 		kinds = append(kinds, column.kind)

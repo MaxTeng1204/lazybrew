@@ -48,6 +48,8 @@ func sortModel(t *testing.T) model {
 		{Name: "gamma", Kind: commands.Cask, Installed: true},
 		{Name: "zed", Kind: commands.Formula, Installed: true},
 	}})
+	// These tests exercise every option, so they start from the name order, not the real default.
+	m.sorts[installedPage] = sortSpec{}
 	m = updateModel(m, installCountsLoaded{counts: commands.InstallCounts{
 		"Formula/alpha": 50, "Cask/beta": 900, "Formula/delta": 10, "Cask/gamma": 300,
 	}})
@@ -145,11 +147,58 @@ func TestSortPopupClosesWithoutChangingTheOrder(t *testing.T) {
 	}
 }
 
+func TestDefaultSorts(t *testing.T) {
+	m := newTestModel("/unused/brew")
+	for page, want := range map[page]sortKey{
+		installedPage: sortUpdated, outdatedPage: sortUpdated, discoverPage: sortInstalls,
+		servicesPage: sortName, tapsPage: sortName, maintenancePage: sortName,
+	} {
+		if got := m.sorts[page].key; got != want || m.sorts[page].reverse {
+			t.Errorf("%s defaults to sort %d, want %d", pageNames[page], got, want)
+		}
+	}
+}
+
+func TestInstalledListShowsTheMostRecentlyUpdatedFirstByDefault(t *testing.T) {
+	m := newTestModel("/unused/brew")
+	m = updateModel(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
+		{Name: "alpha", Kind: commands.Formula, Installed: true},
+		{Name: "beta", Kind: commands.Cask, Installed: true},
+		{Name: "delta", Kind: commands.Formula, Installed: true},
+		{Name: "gamma", Kind: commands.Cask, Installed: true},
+	}})
+	if got := names(m); !slices.Equal(got, []string{"alpha", "beta", "delta", "gamma"}) {
+		t.Fatalf("before the dates load the rows stay in name order, got %v", got)
+	}
+	m = updateModel(m, installedTimesLoaded{request: m.sizesRequest, times: map[string]int64{
+		"Formula/alpha": 100, "Cask/beta": 400, "Formula/delta": 300,
+	}})
+	if got := names(m); !slices.Equal(got, []string{"beta", "delta", "alpha", "gamma"}) {
+		t.Fatalf("newest first with undated packages last, got %v", got)
+	}
+	if row, _ := m.selected(); row.Name != "beta" || m.table.Cursor() != 0 {
+		t.Fatalf("an untouched list should open on its newest row, selected %q at %d", row.Name, m.table.Cursor())
+	}
+}
+
+func TestLateDatesKeepTheSelectionOfAListYouMoved(t *testing.T) {
+	m := newTestModel("/unused/brew")
+	m = updateModel(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
+		{Name: "alpha", Kind: commands.Formula, Installed: true},
+		{Name: "beta", Kind: commands.Cask, Installed: true},
+		{Name: "delta", Kind: commands.Formula, Installed: true},
+	}})
+	m = press(m, "j")
+	m = updateModel(m, installedTimesLoaded{request: m.sizesRequest, times: map[string]int64{"Formula/alpha": 100, "Cask/beta": 200, "Formula/delta": 300}})
+	if row, _ := m.selected(); row.Name != "beta" {
+		t.Fatalf("the selected package should not change under the cursor, got %q", row.Name)
+	}
+}
+
 func TestSortIsPerPageAndDiscoverRanksByInstallsByDefault(t *testing.T) {
 	m := sortModel(t)
-	if m.sorts[discoverPage].key != sortInstalls || m.sorts[installedPage].key != sortName {
-		t.Fatalf("defaults: %+v", m.sorts)
-	}
 	m = press(m, "S", "5")
 	if m.sorts[installedPage].key != sortSize || m.sorts[discoverPage].key != sortInstalls {
 		t.Fatalf("sorting Installed changed another page: %+v", m.sorts)
@@ -264,7 +313,7 @@ func TestSortKeyIsInTheFooterAndHelp(t *testing.T) {
 
 func TestSortByUpdateDate(t *testing.T) {
 	m := sortModel(t)
-	m = updateModel(m, installedSizesLoaded{request: m.sizesRequest, times: map[string]int64{
+	m = updateModel(m, installedTimesLoaded{request: m.sizesRequest, times: map[string]int64{
 		"Formula/alpha": 300, "Cask/beta": 100, "Formula/delta": 500, "Cask/gamma": 200,
 	}})
 	for _, test := range []struct {

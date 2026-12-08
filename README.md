@@ -63,8 +63,9 @@ Choosing the active name, installs, size or updated option again reverses it.
 **Updated** uses the date Homebrew last installed or upgraded the package, which
 Details also shows. The list jumps to the top whenever you apply a sort.
 Packages without a measured size or update date stay at the bottom of that
-sort. Each tab keeps its own order; Discover
-starts with most installs first and the others with name.
+sort. Each tab keeps its own order. Installed and Outdated start with the most
+recently updated package first, Discover with most installs first, and the other
+tabs by name.
 
 Use only trusted Brewfiles in Maintenance. Homebrew executes them as Ruby.
 
