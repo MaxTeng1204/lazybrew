@@ -74,6 +74,19 @@ Preserve the request IDs in `pageState` and `pageLoaded`. They prevent an old
 search or refresh from overwriting newer results. Apply logic that needs fresh
 rows when the matching message is handled.
 
+## Keep live search results tied to the current query
+
+The shared search field filters the current list locally outside Discover.
+Discover searches the Homebrew catalog as users type. On a query change,
+advance the request ID before waiting for the debounce timer, clear the old
+rows, and sync the table. Enter and Tab return focus to the list, so old
+results must stop accepting package actions as soon as the query changes.
+
+Discover cache hits can update rows synchronously. Keep the cache bounded and
+store only successful results. Clone row slices when filling or reading the
+cache because selected package details can update displayed rows. Ctrl+R
+bypasses the cache, and Homebrew changes invalidate it.
+
 ## Keep model changes in the Bubble Tea event loop
 
 Do Homebrew I/O in commands or workers and send results back as messages.
@@ -135,6 +148,9 @@ use cleanup and bounded waits for subprocesses.
 For UI changes, check the minimum 44-by-14 layout and larger terminals,
 selection visibility, scrolling, pane focus, and confirmation/cancellation.
 Keep keyboard access and help consistent with mouse behavior.
+When changing the search pane, use the same pane height and content offset for
+rendering and mouse hit testing. Check the compact single row, the full-width
+bordered pane, and clicks near the right edge.
 
 ## Keep documentation and shortcuts in sync
 
