@@ -1,0 +1,24 @@
+ LAZYBREW
+ 1 Installed [2 Outdated] 3 Discover  4 Services  5 Taps  6 Maintenance
+╭─ Filter ─────────────────────────────────────────────────────────────────────────────────────────╮
+│ / Search packages                                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ Outdated · 1 ─────────────────────────────────────────────────╮╭─ Details ──────────────────────╮
+│   Package               Updated         Version           Size ││ git                            █
+│  git                   2023-11-14      • 2.54        50.0 MiB ││ Distributed revision control   █
+│                                                                ││ system                         ░
+│                                                                ││                                ░
+│                                                                ││ Kind        Formula · pinned   ░
+│                                                                ││ Reason      Installed by       ░
+│                                                                │╰────────────────────────────────╯
+│                                                                │╭─ Command log ──────────────────╮
+│                                                                ││ 2 Formulae (incl. 1 deps) ins… │
+│                                                                ││ 1 Cask installed taking 12.0 … │
+│                                                                ││                                │
+│                                                                ││                                │
+│                                                                ││                                │
+│                                                                ││                                │
+╰────────────────────────────────────────────────────────────────╯╰────────────────────────────────╯
+
+ Enter info  p unpin  Del uninstall  U upgrade all
+ Tab tabs  ↑/↓ move  l details  / filter  S sort  Ctrl+R reload  ? help  q quit

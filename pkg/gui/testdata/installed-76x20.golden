@@ -1,0 +1,20 @@
+ LAZYBREW
+[1 Installed] 2 Outdated  3 Discover  4 Services  5 Taps  6 Maintenance
+╭─ Filter ─────────────────────────────────────────────────────────────────╮
+│ / Search packages                                                        │
+╰──────────────────────────────────────────────────────────────────────────╯
+╭─ Installed · 3 ────────────────────────────────╮╭─ Details ──────────────╮
+│   Package          Updated         Version     ││ git                    █
+│  git              2023-11-14      • 2.54      ││ Distributed revision   ░
+│  ripgrep          2023-07-22      14.1.1      ││ control system         ░
+│  rectangle        N/A             0.80        ││                        ░
+│                                                │╰────────────────────────╯
+│                                                │╭─ Command log ──────────╮
+│                                                ││ 2 Formulae (incl. 1 d… │
+│                                                ││ 1 Cask installed taki… │
+│                                                ││                        │
+╰────────────────────────────────────────────────╯╰────────────────────────╯
+
+ Enter info  p unpin  Del uninstall
+ Tab tabs  ↑/↓ move  l details  / filter  S sort  Ctrl+R reload  ? help
+ q quit

@@ -1,0 +1,30 @@
+ LAZYBREW
+[1 Install╭─ Keybindings · Installed · 0% ───────────────────────────────────────────────╮
+╭─ Filter │ Installed actions                                                            █─────────╮
+│ / Search│                                                                              █         │
+╰─────────│   Enter                Package information                                   █─────────╯
+╭─ Install│   d                    Dependency tree                                       █─────────╮
+│   Packag│   D                    Show installed dependents                             █         █
+│  git   │   p                    Unpin package                                         █ontrol   █
+│  ripgre│   R                    Reinstall package                                     █         █
+│  rectan│   Del                  Uninstall package                                     █         █
+│         │   L                    Link formula                                          █pinned   ░
+│         │   X                    Unlink formula                                        █by       ░
+│         │                                                                              █         ░
+│         │ Navigate                                                                     ░         ░
+│         │                                                                              ░         ░
+│         │   Tab / Shift+Tab      Next or previous tab                                  ░─────────╯
+│         │   1–6                  Switch tabs from any pane                             ░─────────╮
+│         │   ←/→, h/l             Move focus between the list, Details, and command log ░ps) ins… │
+│         │   ↑/↓, j/k              Move or scroll                                       ░g 12.0 … │
+│         │   PgUp / PgDn          Move a page                                           ░         │
+│         │   Ctrl+u / Ctrl+d      Move half a page                                      ░         │
+│         │   Home / End, gg / G    Jump to start or end                                 ░         │
+│         │   Enter                Inspect a row or open a Maintenance command           ░         │
+│         │   d                    Show the package dependency tree                      ░         │
+│         │   D                    Show installed dependents of a formula                ░         │
+│         │   Left click           Focus search, switch tabs, select rows, or focus a pa ░         │
+╰─────────│                                                                              ░─────────╯
+          │ ↑/↓ scroll · Esc/q/? close                                                   ░
+ Enter inf╰──────────────────────────────────────────────────────────────────────────────╯
+ Tab tabs  ↑/↓ move  l details  / filter  S sort  Ctrl+R reload  ? help  q quit

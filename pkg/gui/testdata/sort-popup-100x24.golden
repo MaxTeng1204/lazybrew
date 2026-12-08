@@ -1,0 +1,24 @@
+ LAZYBREW
+[1 Installed] 2 Outdated  3 Discover  4 Services  5 Taps  6 Maintenance
+╭─ Filter ─────────────────────────────────────────────────────────────────────────────────────────╮
+│ / Search packages                                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ Installed · 3 ────────────────────────────────────────────────╮╭─ Details ──────────────────────╮
+│   Package               Updated         Version           Size ││ git                            █
+│  git                   20╭─ Sort installed ─────────────────────────╮ributed revision control   █
+│  ripgrep               20│ 1 ● Name, A–Z                            │em                         ░
+│  rectangle             N/│ 2   Formulae first                       │                           ░
+│                           │ 3   Casks first                          │        Formula · pinned   ░
+│                           │ 4   Installs, most first                 │on      Installed by       ░
+│                           │ 5   Size, largest first                  │───────────────────────────╯
+│                           │ 6   Updated, newest first                │mand log ──────────────────╮
+│                           │                                          │rmulae (incl. 1 deps) ins… │
+│                           │ Enter apply · Esc/q/S close              │sk installed taking 12.0 … │
+│                           ╰──────────────────────────────────────────╯                           │
+│                                                                ││                                │
+│                                                                ││                                │
+│                                                                ││                                │
+╰────────────────────────────────────────────────────────────────╯╰────────────────────────────────╯
+
+ Enter info  p unpin  Del uninstall
+ Tab tabs  ↑/↓ move  l details  / filter  S sort  Ctrl+R reload  ? help  q quit

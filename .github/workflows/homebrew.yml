@@ -1,0 +1,26 @@
+name: Real Homebrew
+
+# Lazybrew parses Homebrew's JSON and relies on its flags. This reads from a real
+# Homebrew every night so a change upstream shows up here, not in a user's terminal.
+# It is read-only and does not run on pull requests.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go test ./pkg/commands -run TestRealHomebrew -v
+        env:
+          LAZYBREW_REAL_BREW: '1'

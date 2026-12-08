@@ -26,6 +26,9 @@ responsibility-based packages:
 - `pkg/gui/command.go` — interactive command execution, PTY messages, input,
   and resizing; this stays with the UI because it produces Bubble Tea events.
 - `pkg/gui/*_test.go` — UI and command integration tests using a fake `brew`.
+- `pkg/gui/golden_test.go` and `pkg/gui/testdata/` — rendered screens compared to golden files.
+- `pkg/commands/real_homebrew_test.go` — opt-in read-only tests against a real Homebrew.
+- `CONTRIBUTING.md`, `.github/` — contributor guide, PR template, Dependabot and the nightly real-Homebrew workflow.
 - `.github/workflows/ci.yml` — verification and macOS builds.
 
 Dependencies flow from `main` to `gui` to `commands`. Keep Homebrew reads
@@ -154,6 +157,10 @@ and `updateModel` for state tests, and `startTestCommand` and `nextCommandEvent`
 for interactive command tests.
 `updateModel` discards returned commands; explicitly execute and feed back
 messages when a test needs asynchronous results.
+
+Screens that change on purpose need their golden files regenerated with
+`go test ./pkg/gui -run TestGoldenScreens -update` and the diff reviewed. Real
+Homebrew tests only run with `LAZYBREW_REAL_BREW=1` and must stay read-only.
 
 Add a focused regression test for changed behavior. Command and concurrency
 tests must pass under the race detector. Keep temporary files isolated and
