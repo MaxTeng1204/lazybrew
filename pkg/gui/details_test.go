@@ -80,7 +80,7 @@ esac`)
 	m := NewModel(brew)
 	m.switchPage(discoverPage)
 	rows := []commands.Entry{{Name: "slow", Kind: commands.Formula}, {Name: "fast", Kind: commands.Formula}}
-	next, fetch := m.Update(pageLoaded{page: discoverPage, rows: rows})
+	next, fetch := m.Update(pageLoaded{page: discoverPage, request: m.pages[discoverPage].request, rows: rows})
 	m = next.(model)
 	old := make(chan tea.Msg, 1)
 	go func() { old <- fetch() }()

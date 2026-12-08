@@ -159,3 +159,84 @@ func TestDiscoverCacheBound(t *testing.T) {
 		t.Fatal("the oldest Discover result should be evicted when the cache is full")
 	}
 }
+
+func TestDiscoverHidesPreviousResultsWhileSearching(t *testing.T) {
+	m := NewModel("/unused/brew")
+	m.switchPage(discoverPage)
+	m.pages[discoverPage].query = "git"
+	m = updateModel(m, pageLoaded{
+		page: discoverPage, request: m.pages[discoverPage].request,
+		rows: []commands.Entry{{Name: "git", Kind: commands.Formula}},
+	})
+	m.openSearch()
+	m.input.SetValue("")
+	m = updateModel(m, tea.PasteMsg{Content: "wget"})
+	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	m = updateModel(m, tea.KeyPressMsg{Code: 'i', Text: "i"})
+	if m.mode != browseMode || len(m.visible) != 0 || !m.pages[discoverPage].loading {
+		t.Fatal("Tab should return to browsing without leaving the previous results actionable")
+	}
+}
+
+func TestDiscoverLoadsCatalogAndSearchesWhileTyping(t *testing.T) {
+	brew := fakeBrew(t, `
+[ "$1" = search ] || exit 2
+if [ "$4" = "/.*/" ]; then
+  printf '%s\n' git wget
+else
+  printf '%s\n' "$4"
+fi
+`)
+	m := NewModel(brew)
+	initial := m.switchPage(discoverPage)
+	m = runDiscoverSearch(t, m, initial)
+	if len(m.visible) != 4 {
+		t.Fatalf("initial catalog has %d entries, want 4", len(m.visible))
+	}
+	m.openInput(searchInput)
+	next, first := m.Update(tea.KeyPressMsg{Code: 'g', Text: "g"})
+	m = next.(model)
+	next, second := m.Update(tea.KeyPressMsg{Code: 'i', Text: "i"})
+	m = next.(model)
+	if first == nil || second == nil {
+		t.Fatal("typing should schedule a search")
+	}
+	next, stale := m.Update(first())
+	m = next.(model)
+	if stale != nil {
+		t.Fatal("an older scheduled search should not launch")
+	}
+	next, _ = m.Update(second())
+	m = next.(model)
+	if m.pages[discoverPage].query != "gi" || !m.pages[discoverPage].loading {
+		t.Fatal("latest input should determine the search")
+	}
+}
+
+func TestDiscoverRanksByInstallCount(t *testing.T) {
+	m := NewModel("/unused/brew")
+	m.page = discoverPage
+	m.pages[discoverPage].loaded = true
+	m.pages[discoverPage].rows = []commands.Entry{
+		{Name: "alpha", Kind: commands.Formula},
+		{Name: "beta", Kind: commands.Formula},
+		{Name: "beta", Kind: commands.Cask},
+		{Name: "unknown", Kind: commands.Formula},
+	}
+	m.syncTable(false)
+	m = updateModel(m, installCountsLoaded{
+		"Formula/alpha": 2,
+		"Formula/beta":  10,
+		"Cask/beta":     5,
+	})
+	if m.visible[0].Name != "beta" || m.visible[0].Kind != commands.Formula ||
+		m.visible[1].Name != "beta" || m.visible[1].Kind != commands.Cask ||
+		m.visible[2].Name != "alpha" || m.visible[3].Name != "unknown" {
+		t.Fatalf("unexpected popularity order: %+v", m.visible)
+	}
+	m.table.SetCursor(0)
+	_, details := m.summary(100)
+	if !strings.Contains(details, "10 installs (30 days)") {
+		t.Fatal("package details should show the matching count")
+	}
+}

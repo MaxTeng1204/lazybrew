@@ -30,8 +30,12 @@ You’ll need macOS, Go 1.26+, `brew` on your `PATH`, and a terminal at least
 44 columns by 14 rows. For an installed build, put Go’s bin directory on your
 `PATH` and run `lazybrew`.
 
-Press **Ctrl+F** to search, or click the search bar on any tab in the current
-source build. Type `ripgrep` and press **Enter**. Select a result and press
+Press **/** or click the field above the list to filter the current tab.
+On Discover, the same field searches the Homebrew catalog as you type.
+The muted hint disappears when you focus the field.
+Press **Ctrl+F** from any tab to go straight to catalog search. Press **Enter**
+or **Tab** to return to the list, or **Esc** to clear the field while editing.
+Try searching for `ripgrep`. Select a result and press
 **Enter** again for Homebrew’s full package info. Use **Tab** to switch views
 and **?** to see available shortcuts. The focused pane has an underlined title
 in its border. On an installed formula, **d** shows its dependency tree and
@@ -47,3 +51,5 @@ Use only trusted Brewfiles in Maintenance. Homebrew executes them as Ruby.
 Run `go test -race ./...` and `go vet ./...`. See [AGENTS.md](AGENTS.md) for repo
 conventions and macOS build commands.
 The demo uses sample Homebrew data. See the [recording script](docs/demo/record.py) to replay it.
+
+Discover ranks packages by Homebrew’s 30-day installation counts when analytics are available. Installed formula details show disk usage for all installed versions.

@@ -186,19 +186,30 @@ func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 	for p := installedPage; p < pageCount; p++ {
 		m := NewModel("/unused/brew")
 		m.switchPage(p)
-		if top, _, _ := strings.Cut(ansi.Strip(m.render()), "\n"); !strings.Contains(top, "[Search Homebrew") || !strings.Contains(top, "Ctrl+F") {
+		placeholder := "/ Filter this tab"
+		if p <= discoverPage {
+			placeholder = "/ Search packages"
+		}
+		if top := ansi.Strip(m.render()); !strings.Contains(top, placeholder) {
 			t.Errorf("search bar is missing on %s: %q", pageNames[p], top)
 		}
 		m.pages[p].filter = "existing filter"
 		m = updateModel(m, tea.KeyPressMsg{Code: '/', Text: "/"})
+		if p == discoverPage {
+			if !m.searchFocused() {
+				t.Error("/ should search Discover")
+			}
+			m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+			continue
+		}
 		if m.page != p || m.mode != inputMode || m.inputKind != filterInput || m.input.Value() != "existing filter" {
 			t.Errorf("/ should filter %s", pageNames[p])
 		}
 		m.input.SetValue("new filter")
 		m.applyFilter()
 		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
-		if m.pages[p].filter != "existing filter" {
-			t.Errorf("Escape should restore the filter on %s", pageNames[p])
+		if m.pages[p].filter != "" {
+			t.Errorf("Escape should clear the filter on %s", pageNames[p])
 		}
 		m = updateModel(m, tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
 		if m.page != discoverPage || m.mode != inputMode || m.inputKind != searchInput {
@@ -211,27 +222,49 @@ func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 	}
 }
 
-func TestSearchBarClickEditAndCancel(t *testing.T) {
-	for _, width := range []int{44, 80} {
+func TestSearchBarCentersPromptAndHidesHintOnFocus(t *testing.T) {
+	for _, size := range []struct{ width, height, searchRows int }{{44, 14, 1}, {80, 18, 3}, {100, 24, 3}} {
 		m := NewModel("/unused/brew")
-		m.resize(width, 14)
+		m.resize(size.width, size.height)
+		if width, height := lipgloss.Size(m.searchBar()); height != size.searchRows || (height > 1 && width != size.width) {
+			t.Fatalf("at %dx%d the search bar rendered %dx%d", size.width, size.height, width, height)
+		}
+		center := 2 + size.searchRows/2
+		idle := strings.Split(m.render(), "\n")[center]
+		if !strings.Contains(ansi.Strip(idle), "/ Search packages") || !strings.Contains(idle, "\x1b[2mSearch packages") {
+			t.Errorf("at height %d the center row should show a muted hint: %q", size.height, idle)
+		}
+		m = click(m, size.width-2, center)
+		focused := ansi.Strip(strings.Split(m.render(), "\n")[center])
+		if !m.searchFocused() || !strings.Contains(focused, "/") || strings.Contains(focused, "Search packages") {
+			t.Errorf("at height %d focusing should keep the slash centered and hide the hint: %q", size.height, focused)
+		}
+	}
+}
+
+func TestSearchBarClickEditAndClear(t *testing.T) {
+	for _, size := range [][2]int{{44, 14}, {100, 24}} {
+		m := NewModel("/unused/brew")
+		width, height := size[0], size[1]
+		m.resize(width, height)
+		m.switchPage(discoverPage)
 		m.pages[discoverPage].query = "ripgrep"
-		m = click(m, len(appHeading)+1, 0)
+		m = click(m, 2, 2)
 		if m.page != discoverPage || !m.searchFocused() || m.input.Value() != "ripgrep" {
 			t.Fatal("clicking the search bar should focus the existing query")
 		}
 		m = updateModel(m, tea.KeyPressMsg{Code: 'a', Text: "a"})
 		screen := m.render()
-		if top, _, _ := strings.Cut(ansi.Strip(screen), "\n"); !strings.Contains(top, "ripgrepa") {
+		if top := ansi.Strip(screen); !strings.Contains(top, "ripgrepa") {
 			t.Fatalf("search edits should appear in the top bar: %q", top)
 		}
 		m = updateModel(m, tea.PasteMsg{Content: strings.Repeat("界", width)})
-		if w, h := lipgloss.Size(m.render()); w != width || h != 14 {
+		if w, h := lipgloss.Size(m.render()); w != width || h != height {
 			t.Fatalf("long search at width %d rendered %dx%d", width, w, h)
 		}
 		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
-		if top, _, _ := strings.Cut(ansi.Strip(m.render()), "\n"); m.mode != browseMode || !strings.Contains(top, "ripgrep") || strings.Contains(top, "ripgrepa") {
-			t.Fatalf("Escape should restore the submitted query: %q", top)
+		if top := ansi.Strip(m.render()); m.mode != browseMode || m.pages[discoverPage].query != "" || !strings.Contains(top, "Search packages") {
+			t.Fatalf("Escape should clear the query and return to the list: %q", top)
 		}
 	}
 }
@@ -270,6 +303,34 @@ func TestHomeAndEndInOutput(t *testing.T) {
 		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyHome})
 		if !m.output.AtTop() || m.mode != mode || m.running {
 			t.Fatalf("Home should scroll to the top in mode %d", mode)
+		}
+	}
+}
+
+func TestInstalledFilterUsesSearchPane(t *testing.T) {
+	for _, size := range [][2]int{{44, 14}, {100, 30}} {
+		m := NewModel("/unused/brew")
+		m.resize(size[0], size[1])
+		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
+			{Name: "git", Kind: commands.Formula, Installed: true},
+			{Name: "wget", Kind: commands.Formula, Installed: true},
+		}})
+		m = updateModel(m, tea.KeyPressMsg{Code: '/', Text: "/"})
+		m = updateModel(m, tea.KeyPressMsg{Code: 'g', Text: "g"})
+		screen := ansi.Strip(m.render())
+		if !m.searchFocused() || m.inputKind != filterInput || !strings.Contains(screen, "/ g") || !strings.Contains(screen, "Details") {
+			t.Fatalf("filter should remain in the search pane with Details visible:\n%s", screen)
+		}
+		if len(m.visible) != 2 {
+			t.Fatalf("expected both packages to match g, got %d", len(m.visible))
+		}
+		m = updateModel(m, tea.KeyPressMsg{Code: 'i', Text: "i"})
+		if len(m.visible) != 1 || m.visible[0].Name != "git" {
+			t.Fatal("filter should update installed rows while typing")
+		}
+		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+		if len(m.visible) != 2 || m.pages[installedPage].filter != "" {
+			t.Fatal("Escape should restore the previous filter")
 		}
 	}
 }

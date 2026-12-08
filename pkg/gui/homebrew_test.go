@@ -80,12 +80,12 @@ esac
 	m := NewModel(brew)
 	m.switchPage(discoverPage)
 	m.pages[discoverPage].query = "new"
-	updated, fetch := m.Update(pageLoaded{page: discoverPage, rows: []commands.Entry{{Name: "acme/tools/new", Kind: commands.Formula}}})
+	updated, fetch := m.Update(pageLoaded{page: discoverPage, request: m.pages[discoverPage].request, rows: []commands.Entry{{Name: "acme/tools/new", Kind: commands.Formula}}})
 	m = updated.(model)
 	if fetch == nil || m.detailsRequest == nil {
 		t.Fatal("Discover should queue metadata for the selected package")
 	}
-	m = click(m, m.layout(len(m.footer())).left+2, 4)
+	m = click(m, m.layout(len(m.footer())).left+2, m.layout(len(m.footer())).detailTop()+1)
 	result := fetch()
 	m = updateModel(m, result)
 	for _, want := range []string{"A new tool", "License  MIT", "Available  1.2"} {

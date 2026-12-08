@@ -177,24 +177,33 @@ func (m *model) choose(a action) tea.Cmd {
 }
 
 func (m model) searchFocused() bool {
-	return m.mode == inputMode && m.inputKind == searchInput
+	return m.mode == inputMode && (m.inputKind == searchInput || m.inputKind == filterInput)
 }
 
 func (m *model) openSearch() tea.Cmd {
 	return tea.Batch(m.switchPage(discoverPage), m.openInput(searchInput))
 }
 
+func (m *model) focusSearchBar() tea.Cmd {
+	if m.page == discoverPage {
+		return m.openSearch()
+	}
+	return m.openInput(filterInput)
+}
+
 func (m *model) openInput(kind inputKind) tea.Cmd {
 	m.mode, m.inputKind, m.inputError = inputMode, kind, ""
+	m.input.Prompt = "› "
+	m.input.Placeholder = ""
+	if kind == searchInput || kind == filterInput {
+		m.input.Prompt = "/ "
+	}
 	m.input.SetValue("")
 	switch kind {
 	case filterInput:
-		m.previousFilter = m.pages[m.page].filter
-		m.input.SetValue(m.previousFilter)
-		m.input.Placeholder = "Name, type, status, or version"
+		m.input.SetValue(m.pages[m.page].filter)
 	case searchInput:
 		m.input.SetValue(m.pages[discoverPage].query)
-		m.input.Placeholder = "Package name or /regex/"
 	case packageInput:
 		m.input.Placeholder = "name or owner/tap/name"
 	case tapInput:
@@ -213,8 +222,11 @@ func (m *model) submitInput() tea.Cmd {
 		m.closeInput()
 		return nil
 	case searchInput:
-		if value == "" {
-			m.inputError = "Enter a package name or pattern."
+		if m.pages[discoverPage].query == value {
+			m.closeInput()
+			if m.pages[discoverPage].err != nil {
+				return m.searchDiscover()
+			}
 			return nil
 		}
 		state := &m.pages[discoverPage]
