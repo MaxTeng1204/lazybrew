@@ -79,6 +79,7 @@ type installCountsLoaded struct {
 	err    error
 }
 type installedSizesLoaded struct {
+	times   map[string]int64
 	request uint64
 	sizes   map[string]uint64
 }
@@ -129,6 +130,7 @@ type model struct {
 	discoverCache         []discoverResult
 	installCounts         commands.InstallCounts
 	sizes                 map[string]uint64
+	updated               map[string]int64
 	sizesLoading          bool
 	sizesRequest          uint64
 	sizesCancel           context.CancelFunc
@@ -570,7 +572,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize(msg.Width, msg.Height)
 	case installedSizesLoaded:
 		if msg.request == m.sizesRequest {
-			m.sizes, m.sizesLoading = msg.sizes, false
+			m.sizes, m.updated, m.sizesLoading = msg.sizes, msg.times, false
 			m.syncTable(true)
 		}
 	case installCountsLoaded:
@@ -761,7 +763,8 @@ func (m *model) loadSizes() tea.Cmd {
 	request, brew := m.sizesRequest, m.brew
 	return func() tea.Msg {
 		sizes, _ := commands.InstalledSizes(ctx, brew)
-		return installedSizesLoaded{request, sizes}
+		times, _ := commands.InstalledTimes(ctx, brew)
+		return installedSizesLoaded{request: request, sizes: sizes, times: times}
 	}
 }
 

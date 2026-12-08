@@ -57,11 +57,13 @@ disk space they take. If a running command is hidden after resizing,
 a command that ignores the interrupt.
 
 Press **S** on Installed, Outdated or Discover to open the sort popup. Choose
-**Name**, **Formulae first**, **Casks first**, **Installs** or **Size** with
-**↑/↓** and **Enter**, the keys **1**–**5**, or a click. Choosing the active
-name, installs or size option again reverses it. The list jumps to the top
-whenever you apply a sort. Packages without a measured
-size stay at the bottom of a size sort. Each tab keeps its own order; Discover
+**Name**, **Formulae first**, **Casks first**, **Installs**, **Size** or
+**Updated** with **↑/↓** and **Enter**, the keys **1**–**6**, or a click.
+Choosing the active name, installs, size or updated option again reverses it.
+**Updated** uses the date Homebrew last installed or upgraded the package, which
+Details also shows. The list jumps to the top whenever you apply a sort.
+Packages without a measured size or update date stay at the bottom of that
+sort. Each tab keeps its own order; Discover
 starts with most installs first and the others with name.
 
 Use only trusted Brewfiles in Maintenance. Homebrew executes them as Ruby.

@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"slices"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/table"
 	"charm.land/bubbles/v2/viewport"
@@ -64,7 +65,7 @@ const helpText = `Navigate
   Ctrl+O               Focus Details
   o                    Focus the command log
   /                    Search Discover or filter the current list
-  S                    Sort packages by name, type, installs, or size
+  S                    Sort packages by name, type, installs, size, or update date
   Ctrl+F               Focus the Homebrew search bar from any tab
   Enter / Tab          Return to the list while searching
   Esc                  Clear the search or filter while editing
@@ -632,6 +633,9 @@ func (m model) summary(width int) (string, string) {
 		fields = append(fields, [2]string{"Reason", row.Details.InstallReason})
 	}
 	fields = append(fields, [2]string{"Installed", row.Version}, [2]string{"Available", row.Latest})
+	if seconds, ok := m.installedTime(row); ok {
+		fields = append(fields, [2]string{"Updated", time.Unix(seconds, 0).Format("2006-01-02")})
+	}
 	details := row.Details
 	if details != nil {
 		fields = append(fields,

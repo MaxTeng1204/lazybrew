@@ -261,3 +261,26 @@ func TestSortKeyIsInTheFooterAndHelp(t *testing.T) {
 		}
 	}
 }
+
+func TestSortByUpdateDate(t *testing.T) {
+	m := sortModel(t)
+	m = updateModel(m, installedSizesLoaded{request: m.sizesRequest, times: map[string]int64{
+		"Formula/alpha": 300, "Cask/beta": 100, "Formula/delta": 500, "Cask/gamma": 200,
+	}})
+	for _, test := range []struct {
+		name string
+		keys []string
+		want []string
+	}{
+		{"newest first, unknown last", []string{"S", "6"}, []string{"delta", "alpha", "gamma", "beta", "zed"}},
+		{"oldest first, unknown still last", []string{"S", "6", "S", "6"}, []string{"beta", "gamma", "alpha", "delta", "zed"}},
+	} {
+		if got := names(press(m, test.keys...)); !slices.Equal(got, test.want) {
+			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
+		}
+	}
+	m.visible[0].Description = ""
+	if _, details := m.summary(60); !strings.Contains(squash(details), "Updated 1970-01-01") {
+		t.Errorf("Details should show the update date:\n%s", details)
+	}
+}

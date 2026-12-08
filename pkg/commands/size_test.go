@@ -73,3 +73,37 @@ func TestFormatSizeAndCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestInstalledTimesUsesTheNewestReceipt(t *testing.T) {
+	root := t.TempDir()
+	cellar, caskroom := filepath.Join(root, "Cellar"), filepath.Join(root, "Caskroom")
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(cellar, "wget", "1.0", "INSTALL_RECEIPT.json"), `{"time": 100}`)
+	write(filepath.Join(cellar, "wget", "1.1", "INSTALL_RECEIPT.json"), `{"time": 300}`)
+	write(filepath.Join(cellar, "broken", "1.0", "INSTALL_RECEIPT.json"), `{"time": null}`)
+	write(filepath.Join(cellar, "noreceipt", "1.0", "bin"), "x")
+	write(filepath.Join(caskroom, "editor", ".metadata", "INSTALL_RECEIPT.json"), `{"time": 200}`)
+	brew := fakeBrew(t, fmt.Sprintf(`case "$1" in --cellar) echo '%s';; --caskroom) echo '%s';; *) exit 2;; esac`, cellar, caskroom))
+
+	times, err := InstalledTimes(context.Background(), brew)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if times["Formula/wget"] != 300 || times["Cask/editor"] != 200 {
+		t.Fatalf("times = %v", times)
+	}
+	if _, found := times["Formula/broken"]; found {
+		t.Error("a receipt without a time should be skipped")
+	}
+	if _, found := times["Formula/noreceipt"]; found {
+		t.Error("a package without a receipt should be skipped")
+	}
+}
