@@ -80,6 +80,58 @@ func TestSizeColumnStates(t *testing.T) {
 	}
 }
 
+func TestUnitsLineUpWhateverTheDigits(t *testing.T) {
+	m := newTestModel("/unused/brew")
+	m = updateModel(m, tea.WindowSizeMsg{Width: 160, Height: 30})
+	rows := []commands.Entry{
+		{Name: "a", Kind: commands.Formula, Installed: true},
+		{Name: "b", Kind: commands.Formula, Installed: true},
+		{Name: "c", Kind: commands.Formula, Installed: true},
+		{Name: "d", Kind: commands.Formula, Installed: true},
+		{Name: "e", Kind: commands.Formula, Installed: true},
+	}
+	m = updateModel(m, pageLoaded{page: installedPage, rows: rows})
+	m.installCounts = commands.InstallCounts{"Formula/a": 7, "Formula/b": 999, "Formula/c": 1234, "Formula/d": 45678, "Formula/e": 12_345_678}
+	m = updateModel(m, installedSizesLoaded{request: m.sizesRequest, sizes: map[string]uint64{
+		"Formula/a": 8, "Formula/b": 812, "Formula/c": 12_345, "Formula/d": 1_500_000, "Formula/e": 123_456,
+	}})
+	columns := m.listColumns()
+	for j, column := range columns {
+		if column.kind != installsColumn && column.kind != sizeColumn {
+			continue
+		}
+		header := m.table.Columns()[j].Title
+		if ansi.StringWidth(header) != column.width || !strings.HasSuffix(header, strings.TrimSpace(header)) {
+			t.Errorf("header %q should fill its %d-wide column", header, column.width)
+		}
+		for _, row := range m.table.Rows() {
+			cell := row[j]
+			if ansi.StringWidth(cell) != column.width {
+				t.Errorf("%q is not as wide as its column (%d)", cell, column.width)
+			}
+			if column.kind == sizeColumn && !strings.HasSuffix(cell, "iB") {
+				t.Errorf("size %q should end in its unit so units line up", cell)
+			}
+			if column.kind == installsColumn {
+				if last := cell[len(cell)-1]; !strings.ContainsRune("kM ", rune(last)) {
+					t.Errorf("installs %q should end in a unit or the empty unit slot", cell)
+				}
+			}
+		}
+	}
+	// On screen, every size unit ends in the same terminal column.
+	ends := map[int]bool{}
+	for line := range strings.Lines(ansi.Strip(m.render())) {
+		if strings.Contains(line, "\uf487") {
+			end := strings.Index(line, "iB") + 2
+			ends[ansi.StringWidth(line[:end])] = true
+		}
+	}
+	if len(ends) != 1 {
+		t.Errorf("size units should end in one column, got columns %v", ends)
+	}
+}
+
 func TestNarrowListDropsColumnsBeforeTheName(t *testing.T) {
 	for _, width := range []int{44, 60, 80, 100, 160} {
 		m := installedModel(t, width, 30)

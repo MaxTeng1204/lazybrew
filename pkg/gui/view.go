@@ -145,7 +145,7 @@ func (m *model) resize(width, height int) {
 	columns := m.listColumns()
 	tableColumns := make([]table.Column, len(columns))
 	for i, column := range columns {
-		tableColumns[i] = table.Column{Title: column.title, Width: column.width}
+		tableColumns[i] = table.Column{Title: column.align(column.title), Width: column.width}
 	}
 	m.table.SetColumns(tableColumns)
 	m.table.SetRows(m.tableRows())
@@ -236,13 +236,22 @@ func (m model) listColumns() []listColumn {
 	return []listColumn{{nameColumn, title, width}}
 }
 
+// align right-aligns number columns so their units line up whatever the digits.
+func (c listColumn) align(text string) string {
+	if c.kind != installsColumn && c.kind != sizeColumn {
+		return text
+	}
+	text = strings.TrimPrefix(text, " ")
+	return " " + strings.Repeat(" ", max(0, c.width-1-ansi.StringWidth(text))) + text
+}
+
 func (m model) tableRows() []table.Row {
 	columns := m.listColumns()
 	rows := make([]table.Row, len(m.visible))
 	for i, row := range m.visible {
 		cells := make(table.Row, len(columns))
 		for j, column := range columns {
-			cells[j] = m.cell(column.kind, row)
+			cells[j] = column.align(m.cell(column.kind, row))
 		}
 		rows[i] = cells
 	}
@@ -280,10 +289,14 @@ func (m model) cell(kind columnKind, row commands.Entry) string {
 		}
 		return " " + version
 	case installsColumn:
+		text := "-"
 		if count, ok := m.installCounts[row.Kind+"/"+row.Name]; ok {
-			return " " + commands.FormatInstallCount(count)
+			text = commands.FormatInstallCount(count)
 		}
-		return " -"
+		if last := text[len(text)-1]; last >= '0' && last <= '9' || last == '-' {
+			text += " " // Keep the slot after the number where k and M appear.
+		}
+		return " " + text
 	}
 	// The size of a package that is not installed cannot be measured.
 	if kb, ok := m.sizes[row.Kind+"/"+row.Name[strings.LastIndex(row.Name, "/")+1:]]; ok && row.Installed {

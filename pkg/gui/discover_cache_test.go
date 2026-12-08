@@ -237,7 +237,7 @@ func TestDiscoverRanksByInstallCount(t *testing.T) {
 		t.Fatalf("unexpected popularity order: %+v", m.visible)
 	}
 	m.table.SetCursor(0)
-	if got := m.cell(installsColumn, m.visible[0]); got != " 10" {
+	if got := m.cell(installsColumn, m.visible[0]); got != " 10 " {
 		t.Fatalf("the Installs column should show the matching count, got %q", got)
 	}
 }
