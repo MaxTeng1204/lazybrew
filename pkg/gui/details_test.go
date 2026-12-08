@@ -11,7 +11,7 @@ import (
 )
 
 func TestCommandRefreshRestoresSelectedIdentity(t *testing.T) {
-	m := NewModel("unused")
+	m := newTestModel("unused")
 	first := commands.Entry{Name: "alpha", Kind: commands.Formula}
 	formula := commands.Entry{Name: "tool", Kind: commands.Formula}
 	cask := commands.Entry{Name: "tool", Kind: commands.Cask}
@@ -34,7 +34,7 @@ func TestOutdatedSelectionSurvivesBothLoadOrders(t *testing.T) {
 	short := commands.Entry{Name: "tool", Kind: commands.Cask}
 	qualified := commands.Entry{Name: "org/tap/tool", Kind: commands.Cask}
 	for _, order := range [][]page{{outdatedPage, installedPage}, {installedPage, outdatedPage}} {
-		m := updateModel(NewModel("unused"), pageLoaded{page: installedPage, rows: []commands.Entry{qualified}})
+		m := updateModel(newTestModel("unused"), pageLoaded{page: installedPage, rows: []commands.Entry{qualified}})
 		m.switchPage(outdatedPage)
 		m = updateModel(m, pageLoaded{page: outdatedPage, request: m.pages[outdatedPage].request, rows: []commands.Entry{first, short}})
 		m.table.SetCursor(1)
@@ -53,7 +53,7 @@ func TestOutdatedSelectionSurvivesBothLoadOrders(t *testing.T) {
 }
 
 func TestFocusedDetailsFollowReload(t *testing.T) {
-	m := NewModel("unused")
+	m := newTestModel("unused")
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "alpha", Description: "Old description"}}})
 	reload := m.refresh()
 	m = updateModel(m, tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
@@ -77,7 +77,7 @@ case "$*" in
   *slow) touch "$0.started"; exec sleep 10;;
   *) printf '%s\n' '{"formulae":[{"desc":"Selected result"}]}';;
 esac`)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	m.switchPage(discoverPage)
 	rows := []commands.Entry{{Name: "slow", Kind: commands.Formula}, {Name: "fast", Kind: commands.Formula}}
 	next, fetch := m.Update(pageLoaded{page: discoverPage, request: m.pages[discoverPage].request, rows: rows})

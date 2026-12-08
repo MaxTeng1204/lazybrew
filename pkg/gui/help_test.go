@@ -12,7 +12,7 @@ import (
 
 func TestHelpPopupCenteredAndKeepsBackground(t *testing.T) {
 	for _, size := range [][2]int{{44, 14}, {70, 18}, {80, 24}, {132, 35}, {200, 60}} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 		m.resize(size[0], size[1])
 		background := strings.Split(ansi.Strip(m.render()), "\n")
@@ -46,7 +46,7 @@ func TestHelpPopupCenteredAndKeepsBackground(t *testing.T) {
 
 func TestHelpPopupBlocksActionsAndRestoresSelection(t *testing.T) {
 	for _, closeKey := range []tea.KeyPressMsg{{Code: tea.KeyEscape}, {Code: 'q', Text: "q"}, {Code: '?', Text: "?"}} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
 			{Name: "git", Kind: commands.Formula, Installed: true},
 			{Name: "git-lfs", Kind: commands.Formula, Installed: true},
@@ -80,7 +80,7 @@ func TestHelpPopupBlocksActionsAndRestoresSelection(t *testing.T) {
 }
 
 func TestHelpPopupScrollAndResize(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m.resize(44, 14)
 	m = updateModel(m, tea.KeyPressMsg{Code: '?', Text: "?"})
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyPgDown})

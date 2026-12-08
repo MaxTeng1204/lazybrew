@@ -93,6 +93,7 @@ type commandFinished struct {
 
 type model struct {
 	theme                 palette
+	boot                  bootState
 	brew                  string
 	width, height         int
 	page                  page
@@ -149,12 +150,13 @@ func NewModel(brew string) model {
 	// Init can start this request without mutating its copy of the model.
 	m.pages[installedPage].loading = true
 	m.countsRequested = true
+	m.boot = newBootState()
 	m.resize(80, 24)
 	return m
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, readPage(m.brew, installedPage, 0, ""), func() tea.Msg { return installCountsLoaded(commands.ReadInstallCounts(context.Background())) })
+	return tea.Batch(tea.RequestBackgroundColor, tea.Tick(bootThemeTimeout, func(time.Time) tea.Msg { return bootThemeExpired{} }), readPage(m.brew, installedPage, 0, ""), func() tea.Msg { return installCountsLoaded(commands.ReadInstallCounts(context.Background())) })
 }
 
 func (m *model) setTheme(background tea.BackgroundColorMsg) {
@@ -456,6 +458,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.BackgroundColorMsg:
 		m.setTheme(msg)
+		m.boot.complete(bootTheme, nil)
+	case bootThemeExpired:
+		m.boot.complete(bootTheme, nil)
+	case bootFinished:
+		m.boot.active = false
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
 	case formulaSizeLoaded:
@@ -472,6 +479,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.output.SetContent(body)
 		}
 	case installCountsLoaded:
+		m.boot.complete(bootAnalytics, nil)
 		m.installCounts = commands.InstallCounts(msg)
 		if m.focusedDetails() {
 			_, body := m.summary(m.output.Width())
@@ -487,6 +495,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pageLoaded:
 		state := &m.pages[msg.page]
 		if state.request == msg.request {
+			if msg.page == installedPage {
+				m.boot.complete(bootInstalled, msg.err)
+			}
 			if msg.page == discoverPage && msg.err == nil {
 				m.forgetDiscoverResult(state.query)
 				if len(m.discoverCache) == discoverCacheLimit {
@@ -557,6 +568,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.PasteMsg:
 		switch {
+		case m.boot.active:
 		case m.running && m.fitsTerminal():
 			m.writeCommand(msg.Content)
 		case !m.running && m.mode == inputMode:
@@ -569,11 +581,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = tea.Batch(cmd, m.liveDiscoverSearch())
 		}
 	case tea.KeyPressMsg:
-		cmd = m.handleKey(msg)
+		if m.boot.active {
+			cmd = m.bootKey(msg)
+		} else {
+			cmd = m.handleKey(msg)
+		}
 	case tea.MouseClickMsg:
-		cmd = m.handleClick(msg)
+		if !m.boot.active {
+			cmd = m.handleClick(msg)
+		}
 	case tea.MouseWheelMsg:
-		m.handleWheel(msg, previousLayout)
+		if !m.boot.active {
+			m.handleWheel(msg, previousLayout)
+		}
 	default:
 		if m.mode == inputMode {
 			m.input, cmd = m.input.Update(msg)
@@ -596,7 +616,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.output.GotoTop()
 		}
 	}
-	cmd = tea.Batch(cmd, m.loadSelectedDetails(row, selected), m.loadFormulaSize(row, selected))
+	cmd = tea.Batch(cmd, m.boot.advance(), m.loadSelectedDetails(row, selected), m.loadFormulaSize(row, selected))
 	return m, cmd
 }
 

@@ -16,7 +16,7 @@ func click(m model, x, y int) model {
 
 func TestClickTabs(t *testing.T) {
 	for _, width := range []int{44, 80, 132} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m.resize(width, 24)
 		if m.View().MouseMode != tea.MouseModeCellMotion {
 			t.Fatal("the view must request mouse events")
@@ -35,7 +35,7 @@ func TestClickTabs(t *testing.T) {
 }
 
 func TestClickRowsAfterScrollingAndResizing(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	var rows []commands.Entry
 	for i := range 50 {
 		rows = append(rows, commands.Entry{Name: fmt.Sprintf("package-%02d", i), Kind: commands.Formula})
@@ -62,7 +62,7 @@ func TestClickRowsAfterScrollingAndResizing(t *testing.T) {
 }
 
 func TestClickPaneNavigationAndCancellation(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
 		{Name: "first", Kind: commands.Formula}, {Name: "second", Kind: commands.Formula},
 	}})
@@ -90,7 +90,7 @@ func TestClickPaneNavigationAndCancellation(t *testing.T) {
 }
 
 func TestClickIgnoresInactiveAreasAndRunningCommands(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "first"}, {Name: "second"}}})
 	for _, msg := range []tea.Msg{
 		tea.MouseClickMsg{X: 2, Y: 6, Button: tea.MouseRight},
@@ -123,7 +123,7 @@ func TestClickIgnoresInactiveAreasAndRunningCommands(t *testing.T) {
 
 func TestClickCompactAndCommandPanes(t *testing.T) {
 	for _, width := range []int{44, 80} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m.resize(width, 24)
 		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "first"}, {Name: "second"}}})
 		layout := m.layout(len(m.footer()))
@@ -164,7 +164,7 @@ func TestClickCompactAndCommandPanes(t *testing.T) {
 func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 	for _, width := range []int{44, 80} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			m := NewModel("/unused/brew")
+			m := newTestModel("/unused/brew")
 			m.resize(width, 24)
 			var rows []commands.Entry
 			for i := range 50 {
@@ -242,7 +242,7 @@ func TestWheelScrollsPaneUnderPointer(t *testing.T) {
 func TestWheelKeepsSelectionUntilPaneEdge(t *testing.T) {
 	for _, size := range [][2]int{{44, 14}, {44, 24}, {80, 24}, {132, 35}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			m := NewModel("/unused/brew")
+			m := newTestModel("/unused/brew")
 			m.resize(size[0], size[1])
 			m.output.MouseWheelDelta = 1
 			var rows []commands.Entry
@@ -320,7 +320,7 @@ func TestWheelKeepsSelectionUntilPaneEdge(t *testing.T) {
 }
 
 func TestListScrollClampsAfterFilteringAndResizing(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	var rows []commands.Entry
 	for i := range 50 {
 		rows = append(rows, commands.Entry{Name: fmt.Sprintf("package-%02d", i)})
@@ -357,7 +357,7 @@ func TestListScrollClampsAfterFilteringAndResizing(t *testing.T) {
 
 func TestClickSwitchesBetweenRightPanes(t *testing.T) {
 	for _, size := range [][2]int{{44, 14}, {70, 24}, {100, 30}} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m.resize(size[0], size[1])
 		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula}}})
 		m.logTitle = "Package information"
