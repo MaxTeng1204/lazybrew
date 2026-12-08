@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/table"
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
@@ -156,7 +157,7 @@ func NewModel(brew string) model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, tea.Tick(bootThemeTimeout, func(time.Time) tea.Msg { return bootThemeExpired{} }), readPage(m.brew, installedPage, 0, ""), func() tea.Msg { return installCountsLoaded(commands.ReadInstallCounts(context.Background())) })
+	return tea.Batch(tea.RequestBackgroundColor, m.boot.spinner.Tick, tea.Tick(bootThemeTimeout, func(time.Time) tea.Msg { return bootThemeExpired{} }), readPage(m.brew, installedPage, 0, ""), func() tea.Msg { return installCountsLoaded(commands.ReadInstallCounts(context.Background())) })
 }
 
 func (m *model) setTheme(background tea.BackgroundColorMsg) {
@@ -463,6 +464,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.boot.complete(bootTheme, nil)
 	case bootFinished:
 		m.boot.active = false
+	case spinner.TickMsg:
+		// Stop the animation once the startup screen closes.
+		if m.boot.active {
+			m.boot.spinner, cmd = m.boot.spinner.Update(msg)
+		}
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
 	case formulaSizeLoaded:
