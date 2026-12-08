@@ -1,0 +1,14 @@
+ LAZYBREW
+[1 Pkg] 2 Old  3 Find  4 Svc  5 Tap  6 Tool
+/ Search packages
+╭─ Installed · 3 ────╮╭─ Details ──────────╮
+│   Package          ││ git                █
+│  git              ││ Distributed        ░
+│  ripgrep          │╰────────────────────╯
+│  rectangle        │╭─ Command log ──────╮
+│                    ││ 2 Formulae (incl.… │
+╰────────────────────╯╰────────────────────╯
+
+ Enter info  p unpin  Del uninstall
+ Tab tabs  ↑/↓ move  l details  / filter
+ S sort  Ctrl+R reload  ? help  q quit

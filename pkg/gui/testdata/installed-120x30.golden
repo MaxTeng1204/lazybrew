@@ -1,0 +1,30 @@
+ LAZYBREW
+[1 Installed] 2 Outdated  3 Discover  4 Services  5 Taps  6 Maintenance
+╭─ Filter ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ / Search packages                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ Installed · 3 ──────────────────────────────────────────────────────────────╮╭─ Details ────────────────────────────╮
+│   Package                    Updated         Version     Installs       Size ││ git                                  █
+│  git                        2023-11-14      • 2.54          1.2M   50.0 MiB ││ Distributed revision control system  █
+│  ripgrep                    2023-07-22      14.1.1         98.8k    6.0 MiB ││                                      █
+│  rectangle                  N/A             0.80           12.3k   12.0 MiB ││ Kind        Formula · pinned         █
+│                                                                              ││ Reason      Installed by request     █
+│                                                                              ││ Installed   2.54                     ░
+│                                                                              ││ Available   2.55                     ░
+│                                                                              ││ Updated     2023-11-14               ░
+│                                                                              ││ License     GPL-2.0-only             ░
+│                                                                              │╰──────────────────────────────────────╯
+│                                                                              │╭─ Command log ────────────────────────╮
+│                                                                              ││ 2 Formulae (incl. 1 deps) installed… │
+│                                                                              ││ 1 Cask installed taking 12.0 MiB     │
+│                                                                              ││                                      │
+│                                                                              ││                                      │
+│                                                                              ││                                      │
+│                                                                              ││                                      │
+│                                                                              ││                                      │
+│                                                                              ││                                      │
+│                                                                              ││                                      │
+╰──────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────╯
+
+ Enter info  p unpin  Del uninstall
+ Tab tabs  ↑/↓ move  l details  / filter  S sort  Ctrl+R reload  ? help  q quit

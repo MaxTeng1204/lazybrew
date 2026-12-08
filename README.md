@@ -90,3 +90,10 @@ ranked by installs, without running a Homebrew search. Descriptions fill in a
 moment later and Linux-only formulae drop out. Type to search the whole catalog.
 Without analytics, Discover lists the whole catalog instead, which takes a few
 seconds.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run the checks, update the golden
+screens, and run the opt-in tests against a real Homebrew. Branches are named like
+`feat/package-search` and commits follow
+[Conventional Commits](https://www.conventionalcommits.org/).
