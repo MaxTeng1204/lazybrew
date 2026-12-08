@@ -191,11 +191,8 @@ func NewModel(brew string) model {
 		m.pages[maintenancePage].rows = append(m.pages[maintenancePage].rows, commands.Entry{Name: a.label})
 	}
 	m.pages[maintenancePage].loaded = true
-	// Discover ranks by popularity; the installed lists show the latest changes first.
-	// Until the install receipts load every date is unknown, so rows stay in name order.
+	// Discover has always ranked by popularity.
 	m.sorts[discoverPage] = sortSpec{key: sortInstalls}
-	m.sorts[installedPage] = sortSpec{key: sortUpdated}
-	m.sorts[outdatedPage] = sortSpec{key: sortUpdated}
 	// Init can start this request without mutating its copy of the model.
 	m.pages[installedPage].loading = true
 	m.boot = newBootState()
@@ -587,8 +584,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case installedTimesLoaded:
 		if msg.request == m.sizesRequest {
 			m.updated, m.timesLoading = msg.times, false
-			// A list nobody has scrolled yet should open on its newest rows, not on the row that used to be first.
-			m.syncTable(m.table.Cursor() > 0 || m.listOffset > 0)
+			m.syncTable(true)
 		}
 	case installCountsLoaded:
 		m.boot.complete(bootAnalytics, msg.err)
