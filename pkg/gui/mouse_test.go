@@ -265,7 +265,7 @@ func TestWheelKeepsSelectionUntilPaneEdge(t *testing.T) {
 					t.Fatalf("offset %d: pane should scroll while selection and Details stay put: offset=%d cursor=%d details=%d", offset, m.listOffset, m.table.Cursor(), m.detailOffset)
 				}
 				_, body := m.listView()
-				first := strings.Fields(strings.Split(ansi.Strip(body), "\n")[1])[0]
+				first := strings.Fields(strings.Split(ansi.Strip(body), "\n")[1])[1]
 				if first != rows[offset].Name {
 					t.Fatalf("pane begins with %q, want %q", first, rows[offset].Name)
 				}

@@ -50,6 +50,14 @@ completed Command log. If a running command is hidden after resizing,
 **Ctrl+C** can still interrupt it. Press **Ctrl+C** a second time to force-stop
 a command that ignores the interrupt.
 
+Press **S** on Installed, Outdated or Discover to open the sort popup. Choose
+**Name**, **Formulae first**, **Casks first**, **Installs** or **Size** with
+**↑/↓** and **Enter**, the keys **1**–**5**, or a click. Choosing the active
+name, installs or size option again reverses it. The list jumps to the top
+whenever you apply a sort. Packages without a measured
+size stay at the bottom of a size sort. Each tab keeps its own order; Discover
+starts with most installs first and the others with name.
+
 Use only trusted Brewfiles in Maintenance. Homebrew executes them as Ruby.
 
 ## Develop
@@ -58,4 +66,18 @@ Run `go test -race ./...` and `go vet ./...`. See [AGENTS.md](AGENTS.md) for rep
 conventions and macOS build commands.
 The demo uses sample Homebrew data. See the [recording script](docs/demo/record.py) to replay it.
 
-Discover ranks packages by Homebrew’s 30-day installation counts when analytics are available. If the download fails, the startup step shows **Failed** and **Ctrl+R** on Discover retries it. Installed formula details show disk usage for all installed versions.
+The package list takes two thirds of the screen and shows an icon, **Version**,
+**Installs** (Homebrew’s 30-day installation counts) and **Size** for each
+package. The icons are [Nerd Font](https://www.nerdfonts.com/) glyphs, so use a
+Nerd Font in your terminal. Size is the disk usage of all installed versions of
+a formula, and of a cask’s app; it reads **N/A** for packages that are not
+installed or cannot be measured. On narrow panes the list drops Installs, then
+Size, then Version to keep names readable. If the analytics
+download fails, the startup step shows **Failed** and **Ctrl+R** on Discover
+retries it.
+
+Discover opens on the 200 most installed formulae and 200 most installed casks,
+ranked by installs, without running a Homebrew search. Descriptions fill in a
+moment later and Linux-only formulae drop out. Type to search the whole catalog.
+Without analytics, Discover lists the whole catalog instead, which takes a few
+seconds.

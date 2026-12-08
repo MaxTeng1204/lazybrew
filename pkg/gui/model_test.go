@@ -98,8 +98,8 @@ func TestResizingKeepsSelectedRowVisible(t *testing.T) {
 	}})
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = updateModel(m, tea.WindowSizeMsg{Width: minTerminalWidth, Height: minTerminalHeight})
-	if !strings.Contains(m.table.View(), "selected-package") {
-		t.Fatalf("the selected row should remain visible after resizing: %q", m.table.View())
+	if _, list := m.listView(); !strings.Contains(list, "selected-package") {
+		t.Fatalf("the selected row should remain visible after resizing: %q", list)
 	}
 }
 

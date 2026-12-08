@@ -45,7 +45,7 @@ func TestTerminalThemes(t *testing.T) {
 					t.Fatalf("theme change moved the selection to %q", row.Name)
 				}
 				cursor := m.theme.selected
-				if !strings.Contains(screen, strings.TrimSuffix(cursor.Render("git"), "\x1b[m")) {
+				if !strings.Contains(screen, strings.TrimSuffix(cursor.Render(listIcon(commands.Entry{Kind: commands.Formula})+" git"), "\x1b[m")) {
 					t.Fatalf("selected row missing its style: %q", screen)
 				}
 				if theme.background == nil {

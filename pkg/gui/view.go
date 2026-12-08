@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
 	"slices"
@@ -61,6 +62,7 @@ const helpText = `Navigate
   Ctrl+O               Focus Details
   o                    Focus the command log
   /                    Search Discover or filter the current list
+  S                    Sort packages by name, type, installs, or size
   Ctrl+F               Focus the Homebrew search bar from any tab
   Enter / Tab          Return to the list while searching
   Esc                  Clear the search or filter while editing
@@ -72,6 +74,8 @@ const helpText = `Navigate
 
 The footer shows common actions; this help includes every action for the selection.
 Use y to confirm a command or Esc to cancel.
+The list shows Version (• pinned, ✓ installed in Discover), 30-day Installs and disk
+Size (N/A when it cannot be read). Narrow panes drop Installs, then Size, then Version.
 Commands run below Details. Type responses and press Enter to send them.
 While running, Ctrl+C interrupts (press it again to force a stop) and PgUp/PgDn or
 Home/End scroll the output.
@@ -106,12 +110,16 @@ type layout struct {
 func (m model) layout(footerRows int) layout {
 	height := max(minTerminalHeight, m.height) - 3 - footerRows - m.searchHeight()
 	width := max(minTerminalWidth, m.width)
-	showList := m.mode == browseMode || m.mode == helpMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused()
+	showList := m.mode == browseMode || m.mode == helpMode || m.mode == sortingMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused()
 	l := layout{left: width, right: width, detailHeight: height, top: 2 + m.searchHeight()}
 	// Three stacked panes need space for borders, titles, and content.
 	if width >= 76 || (showList && height < 13) {
 		l.wide = true
 		l.left = max(22, width*45/100)
+		if width >= 76 {
+			// The list carries the most information, so it gets two thirds of a normal-width screen.
+			l.left = width * 2 / 3
+		}
 		l.right = width - l.left
 		l.listHeight = height
 	} else if showList {
@@ -134,25 +142,13 @@ func (m *model) resize(width, height int) {
 	m.width, m.height = width, height
 	layout := m.layout(len(m.footer()))
 	listWidth := layout.left - 4
-	first := "Package"
-	second := "Type"
-	switch m.page {
-	case servicesPage:
-		first, second = "Service", "Status"
-	case tapsPage:
-		first, second = "Tap", ""
-	case maintenancePage:
-		first, second = "Command", ""
-	}
-	var columns []table.Column
-	if second == "" || listWidth < 24 {
-		columns = []table.Column{{Title: first, Width: listWidth}}
-	} else {
-		secondWidth := 10
-		columns = []table.Column{{Title: first, Width: listWidth - secondWidth}, {Title: " " + second, Width: secondWidth}}
-	}
-	m.table.SetColumns(columns)
 	m.table.SetWidth(listWidth)
+	columns := m.listColumns()
+	tableColumns := make([]table.Column, len(columns))
+	for i, column := range columns {
+		tableColumns[i] = table.Column{Title: column.align(column.title), Width: column.width}
+	}
+	m.table.SetColumns(tableColumns)
 	m.table.SetHeight(max(2, layout.listHeight-2))
 	m.table.SetCursor(m.table.Cursor())
 	m.keepSelectionVisible()
@@ -185,21 +181,131 @@ func (m *model) resize(width, height int) {
 	}
 }
 
-func (m model) tableRow(row commands.Entry) table.Row {
+type columnKind int
+
+const (
+	nameColumn columnKind = iota
+	statusColumn
+	versionColumn
+	installsColumn
+	sizeColumn
+)
+
+type listColumn struct {
+	kind  columnKind
+	title string
+	width int
+}
+
+// minNameWidth is the room the name keeps before an optional column is dropped.
+const minNameWidth = 16
+
+// listColumns depends only on the page and the list width, so rows built from it always match the header.
+func (m model) listColumns() []listColumn {
+	width := m.table.Width()
+	title := "  Package"
 	switch m.page {
 	case servicesPage:
-		return table.Row{row.Name, " " + row.Status}
-	case tapsPage, maintenancePage:
-		return table.Row{row.Name}
-	default:
-		kind := row.Kind
-		if row.Pinned {
-			kind += " •"
-		} else if m.page == discoverPage && row.Installed {
-			kind += " ✓"
+		if width >= 24 {
+			return []listColumn{{nameColumn, "  Service", width - 10}, {statusColumn, " Status", 10}}
 		}
-		return table.Row{row.Name, " " + kind}
+		title = "  Service"
+	case tapsPage:
+		title = "  Tap"
+	case maintenancePage:
+		title = "  Command"
+	default:
+		// Kept in priority order (Version, Size, Installs); a narrow pane drops the last ones first.
+		optional := []listColumn{{versionColumn, " Version", 12}, {sizeColumn, " Size", 11}, {installsColumn, " Installs", 9}}
+		kept := map[columnKind]listColumn{}
+		used := 0
+		for _, column := range optional {
+			if width-used-column.width >= minNameWidth {
+				kept[column.kind] = column
+				used += column.width
+			}
+		}
+		columns := []listColumn{{nameColumn, title, width - used}}
+		for _, kind := range []columnKind{versionColumn, installsColumn, sizeColumn} {
+			if column, ok := kept[kind]; ok {
+				columns = append(columns, column)
+			}
+		}
+		return columns
 	}
+	return []listColumn{{nameColumn, title, width}}
+}
+
+// align right-aligns number columns so their units line up whatever the digits.
+func (c listColumn) align(text string) string {
+	if c.kind != installsColumn && c.kind != sizeColumn {
+		return text
+	}
+	text = strings.TrimPrefix(text, " ")
+	return " " + strings.Repeat(" ", max(0, c.width-1-ansi.StringWidth(text))) + text
+}
+
+// tableRows builds the cells for the given rows under the current columns.
+func (m model) tableRows(visible []commands.Entry) []table.Row {
+	columns := m.listColumns()
+	rows := make([]table.Row, len(visible))
+	for i, row := range visible {
+		cells := make(table.Row, len(columns))
+		for j, column := range columns {
+			cells[j] = column.align(m.cell(column.kind, row))
+		}
+		rows[i] = cells
+	}
+	return rows
+}
+
+// Nerd Font glyphs: package, desktop, gear, repository, wrench.
+func listIcon(row commands.Entry) string {
+	switch row.Kind {
+	case commands.Formula:
+		return "\uf487"
+	case commands.Cask:
+		return "\uf108"
+	case "Service":
+		return "\uf013"
+	case "Tap":
+		return "\uf401"
+	}
+	return "\uf0ad"
+}
+
+func (m model) cell(kind columnKind, row commands.Entry) string {
+	switch kind {
+	case nameColumn:
+		return listIcon(row) + " " + row.Name
+	case statusColumn:
+		return " " + row.Status
+	case versionColumn:
+		version := cmp.Or(row.Version, row.Latest, "-")
+		switch {
+		case row.Pinned:
+			version = "• " + version
+		case m.page == discoverPage && row.Installed:
+			version = "✓ " + version
+		}
+		return " " + version
+	case installsColumn:
+		text := "-"
+		if count, ok := m.installCounts[row.Kind+"/"+row.Name]; ok {
+			text = commands.FormatInstallCount(count)
+		}
+		if last := text[len(text)-1]; last >= '0' && last <= '9' || last == '-' {
+			text += " " // Keep the slot after the number where k and M appear.
+		}
+		return " " + text
+	}
+	// The size of a package that is not installed cannot be measured.
+	if kb, ok := m.installedSize(row); ok {
+		return " " + commands.FormatSize(kb)
+	} else if m.sizesLoading && row.Installed {
+		return " …"
+	}
+	return " N/A"
 }
 
 func (m model) View() tea.View {
@@ -278,15 +384,13 @@ func (m model) render() string {
 		return m.bootView()
 	}
 	if m.mode == helpMode {
-		background := m
-		background.mode = browseMode
 		width, height := m.helpSize()
 		title := fmt.Sprintf("Keybindings · %s · %d%%", pageNames[m.page], int(m.output.ScrollPercent()*100))
-		popup := m.panel(title, m.output.View()+"\n\n"+m.theme.highlight().Render("↑/↓")+" scroll · "+m.theme.highlight().Render("Esc/q/?")+" close", width, height, true)
-		return lipgloss.NewCompositor(
-			lipgloss.NewLayer(background.render()),
-			lipgloss.NewLayer(popup).X((m.width-width)/2).Y((m.height-height)/2).Z(1),
-		).Render()
+		return m.overlay(m.panel(title, m.output.View()+"\n\n"+m.theme.highlight().Render("↑/↓")+" scroll · "+m.theme.highlight().Render("Esc/q/?")+" close", width, height, true), width, height)
+	}
+	if m.mode == sortingMode {
+		width, height := m.sortPopupSize()
+		return m.overlay(m.sortPopup(), width, height)
 	}
 	footer := m.footer()
 	layout := m.layout(len(footer))
@@ -331,6 +435,16 @@ func (m model) render() string {
 	return strings.Join(append(screen, footer...), "\n")
 }
 
+// overlay centers a popup over the browse view.
+func (m model) overlay(popup string, width, height int) string {
+	background := m
+	background.mode = browseMode
+	return lipgloss.NewCompositor(
+		lipgloss.NewLayer(background.render()),
+		lipgloss.NewLayer(popup).X((m.width-width)/2).Y((m.height-height)/2).Z(1),
+	).Render()
+}
+
 func (m model) footer() []string {
 	var keys []shortcut
 	var groups [][]shortcut
@@ -340,6 +454,8 @@ func (m model) footer() []string {
 		if m.searchFocused() {
 			keys = []shortcut{{"Enter/Tab", "browse"}, {"Esc", "clear"}}
 		}
+	case sortingMode:
+		keys = []shortcut{{"↑/↓", "move"}, {"Enter", "apply"}, {"Esc", "close"}}
 	case confirmMode:
 		keys = []shortcut{{"y", "confirm"}, {"n/Esc", "cancel"}, {"↑/↓", "scroll"}}
 	case outputMode:
@@ -367,6 +483,9 @@ func (m model) footer() []string {
 			hint = "search"
 		}
 		keys = []shortcut{{"Tab", "tabs"}, {"↑/↓", "move"}, {"/", hint}}
+		if m.sortable() {
+			keys = append(keys, shortcut{"S", "sort"})
+		}
 		if m.page != maintenancePage {
 			keys = append(keys, shortcut{"Ctrl+R", "reload"})
 		}
@@ -430,6 +549,9 @@ func (m model) panel(title, body string, width, height int, active bool) string 
 func (m model) listView() (string, string) {
 	state := m.pages[m.page]
 	title := fmt.Sprintf("%s · %d", pageNames[m.page], len(m.visible))
+	if state.popular && state.query == "" {
+		title += " popular"
+	}
 	if state.filter != "" {
 		title += " / " + state.filter
 	} else if m.page == discoverPage && state.query != "" {
@@ -439,7 +561,7 @@ func (m model) listView() (string, string) {
 	case len(m.visible) > 0:
 		view := m.table
 		end := min(len(m.visible), m.listOffset+m.table.Height())
-		view.SetRows(m.table.Rows()[m.listOffset:end])
+		view.SetRows(m.tableRows(m.visible[m.listOffset:end]))
 		view.SetCursor(m.table.Cursor() - m.listOffset)
 		return title, view.View()
 	case state.loading:
@@ -502,12 +624,6 @@ func (m model) summary(width int) (string, string) {
 			lines = append(lines, row.Details.InstallReason)
 		}
 		lines = append(lines, "D  "+installedDependentsLabel)
-	}
-	if count, ok := m.installCounts[row.Kind+"/"+row.Name]; ok {
-		lines = append(lines, commands.FormatInstallCount(count))
-	}
-	if size := m.formulaSizes[row.Name]; row.Kind == commands.Formula && row.Installed && size != "" {
-		lines = append(lines, "Installed size  "+size)
 	}
 	if row.Version != "" {
 		lines = append(lines, "Installed  "+row.Version)

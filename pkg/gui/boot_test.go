@@ -14,6 +14,7 @@ import (
 func newTestModel(brew string) model {
 	m := NewModel(brew)
 	m.boot.active = false
+	m.countsLoaded = true // Analytics are done and empty, so an empty Discover search lists the catalog.
 	return m
 }
 
