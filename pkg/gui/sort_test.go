@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -81,12 +82,38 @@ func TestSortOptionsOrderThePackageList(t *testing.T) {
 	}
 }
 
-func TestSortKeepsTheSelectedPackage(t *testing.T) {
+func TestSortJumpsToTheTop(t *testing.T) {
 	m := sortModel(t)
 	m = press(m, "j", "j") // delta
 	m = press(m, "S", "4")
-	if row, _ := m.selected(); row.Name != "delta" {
-		t.Fatalf("sorting moved the selection to %q", row.Name)
+	if row, _ := m.selected(); row.Name != "beta" || m.table.Cursor() != 0 || m.listOffset != 0 {
+		t.Fatalf("sorting should select the first row, got %q at %d (offset %d)", row.Name, m.table.Cursor(), m.listOffset)
+	}
+	// Reversing, and a list scrolled far down, jump too.
+	var rows []commands.Entry
+	for i := range 60 {
+		rows = append(rows, commands.Entry{Name: fmt.Sprintf("package-%02d", i), Kind: commands.Formula, Installed: true})
+	}
+	m = updateModel(m, pageLoaded{page: installedPage, request: m.pages[installedPage].request, rows: rows})
+	for range 50 {
+		m = press(m, "down")
+	}
+	if m.listOffset == 0 {
+		t.Fatal("the list should be scrolled before sorting")
+	}
+	m = press(m, "S", "4", "S", "4")
+	if row, _ := m.selected(); m.table.Cursor() != 0 || m.listOffset != 0 || row.Name != "package-00" {
+		t.Fatalf("reversing should also jump to the top, got %q at %d (offset %d)", row.Name, m.table.Cursor(), m.listOffset)
+	}
+}
+
+func TestLateSortDataKeepsTheSelection(t *testing.T) {
+	m := sortModel(t)
+	m = press(m, "S", "5", "j", "j") // sorted by size; the cursor moves to alpha
+	row, _ := m.selected()
+	m = updateModel(m, installedSizesLoaded{request: m.sizesRequest, sizes: map[string]uint64{"Formula/alpha": 1, "Cask/beta": 5000}})
+	if after, _ := m.selected(); after.Name != row.Name {
+		t.Fatalf("data arriving later moved the selection from %q to %q", row.Name, after.Name)
 	}
 }
 

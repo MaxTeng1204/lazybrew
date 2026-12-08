@@ -62,7 +62,7 @@ func (m *model) openSort() {
 	}
 }
 
-// chooseSort applies an option; choosing the active one again reverses it.
+// chooseSort applies an option and jumps to the top of the new order; choosing the active one again reverses it.
 func (m *model) chooseSort(key sortKey) {
 	spec := &m.sorts[m.page]
 	switch {
@@ -72,7 +72,8 @@ func (m *model) chooseSort(key sortKey) {
 		spec.reverse = !spec.reverse
 	}
 	m.mode = browseMode
-	m.syncTable(true)
+	m.syncTable(false)
+	m.listOffset = 0
 }
 
 func (m *model) sortKeyPress(key string) {
