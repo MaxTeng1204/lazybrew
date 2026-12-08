@@ -16,7 +16,7 @@ case "$*" in
   *) exit 2 ;;
 esac
 `)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	m = updateModel(m, readPage(brew, installedPage, 0, "")())
 	_, summary := m.summary(54)
 	if !strings.Contains(summary, "Installed as a dependency\nD  Show installed dependents") {

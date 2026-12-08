@@ -39,7 +39,7 @@ func TestDiscoverCacheHitAndRefresh(t *testing.T) {
 printf '%s\n' "$4" >> "$0.searches"
 printf '%s\n' "${4##*/}"
 `)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	m.switchPage(discoverPage)
 	const query = "Homebrew/homebrew-cask/ripgrep"
 	cmd := submitDiscoverSearch(&m, query)
@@ -81,7 +81,7 @@ if [ "$2" = --cask ] && [ ! -f "$0.ready" ]; then
 fi
 printf '%s\n' "$4"
 `)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	m.switchPage(discoverPage)
 	cmd := submitDiscoverSearch(&m, "ripgrep")
 	m = runDiscoverSearch(t, m, cmd)
@@ -106,7 +106,7 @@ func TestDiscoverCacheIgnoresSupersededResults(t *testing.T) {
 [ "$1" = search ] || exit 2
 printf '%s\n' "$4"
 `)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	m.switchPage(discoverPage)
 	cmd := submitDiscoverSearch(&m, "ripgrep")
 	m = runDiscoverSearch(t, m, cmd)
@@ -126,7 +126,7 @@ func TestDiscoverCacheInvalidatesAfterChange(t *testing.T) {
 printf '%s\n' "$4" >> "$0.searches"
 printf '%s\n' "$4"
 `)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	m.switchPage(discoverPage)
 	cmd := submitDiscoverSearch(&m, "ripgrep")
 	m = runDiscoverSearch(t, m, cmd)
@@ -149,7 +149,7 @@ printf '%s\n' "$4"
 }
 
 func TestDiscoverCacheBound(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m.switchPage(discoverPage)
 	for i := range discoverCacheLimit + 1 {
 		submitDiscoverSearch(&m, fmt.Sprint(i))
@@ -161,7 +161,7 @@ func TestDiscoverCacheBound(t *testing.T) {
 }
 
 func TestDiscoverHidesPreviousResultsWhileSearching(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m.switchPage(discoverPage)
 	m.pages[discoverPage].query = "git"
 	m = updateModel(m, pageLoaded{
@@ -187,7 +187,7 @@ else
   printf '%s\n' "$4"
 fi
 `)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	initial := m.switchPage(discoverPage)
 	m = runDiscoverSearch(t, m, initial)
 	if len(m.visible) != 4 {
@@ -214,7 +214,7 @@ fi
 }
 
 func TestDiscoverRanksByInstallCount(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m.page = discoverPage
 	m.pages[discoverPage].loaded = true
 	m.pages[discoverPage].rows = []commands.Entry{

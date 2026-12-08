@@ -16,7 +16,7 @@ func updateModel(m model, msg tea.Msg) model {
 }
 
 func TestCommandsRequireConfirmation(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 	key := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
 	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyDelete})
@@ -36,7 +36,7 @@ func TestCommandsRequireConfirmation(t *testing.T) {
 }
 
 func TestHiddenConfirmationBlocksCommands(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyDelete})
 	m = updateModel(m, tea.WindowSizeMsg{Width: minTerminalWidth - 1, Height: minTerminalHeight})
@@ -56,7 +56,7 @@ func TestHiddenConfirmationBlocksCommands(t *testing.T) {
 }
 
 func TestOutOfOrderSearchResults(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m.switchPage(discoverPage)
 	m.pages[discoverPage].query = "old"
 	m.load(discoverPage)
@@ -73,7 +73,7 @@ func TestOutOfOrderSearchResults(t *testing.T) {
 
 func TestLayoutFitsTerminal(t *testing.T) {
 	for _, size := range [][2]int{{44, 14}, {70, 18}, {80, 24}, {132, 35}} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m.resize(size[0], size[1])
 		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{
 			Name: "internationalization", Kind: commands.Formula, Description: strings.Repeat("Development library. ", 25),
@@ -91,7 +91,7 @@ func TestLayoutFitsTerminal(t *testing.T) {
 }
 
 func TestResizingKeepsSelectedRowVisible(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
 		{Name: "first-package", Kind: commands.Formula, Installed: true},
 		{Name: "selected-package", Kind: commands.Formula, Installed: true},
@@ -104,7 +104,7 @@ func TestResizingKeepsSelectedRowVisible(t *testing.T) {
 }
 
 func TestVimNavigation(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
 		{Name: "first", Kind: commands.Formula, Installed: true},
 		{Name: "second", Kind: commands.Formula, Installed: true},
@@ -155,7 +155,7 @@ func TestContextualShortcutsRunDirectly(t *testing.T) {
 		{installedPage, commands.Entry{Name: "git", Kind: commands.Formula, Installed: true}, tea.KeyPressMsg{Code: 'R', Text: "R"}, "reinstall", "brew reinstall --formula git", confirmMode, false},
 		{maintenancePage, commands.Entry{Name: "Update Homebrew and taps"}, tea.KeyPressMsg{Code: tea.KeyEnter}, "open", "brew update", confirmMode, true},
 	} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m.resize(minTerminalWidth, minTerminalHeight)
 		m.switchPage(test.page)
 		if test.row.Name != "" {
@@ -184,7 +184,7 @@ func TestContextualShortcutsRunDirectly(t *testing.T) {
 
 func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 	for p := installedPage; p < pageCount; p++ {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m.switchPage(p)
 		placeholder := "/ Filter this tab"
 		if p <= discoverPage {
@@ -224,7 +224,7 @@ func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 
 func TestSearchBarCentersPromptAndHidesHintOnFocus(t *testing.T) {
 	for _, size := range []struct{ width, height, searchRows int }{{44, 14, 1}, {80, 18, 3}, {100, 24, 3}} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m.resize(size.width, size.height)
 		if width, height := lipgloss.Size(m.searchBar()); height != size.searchRows || (height > 1 && width != size.width) {
 			t.Fatalf("at %dx%d the search bar rendered %dx%d", size.width, size.height, width, height)
@@ -244,7 +244,7 @@ func TestSearchBarCentersPromptAndHidesHintOnFocus(t *testing.T) {
 
 func TestSearchBarClickEditAndClear(t *testing.T) {
 	for _, size := range [][2]int{{44, 14}, {100, 24}} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		width, height := size[0], size[1]
 		m.resize(width, height)
 		m.switchPage(discoverPage)
@@ -270,7 +270,7 @@ func TestSearchBarClickEditAndClear(t *testing.T) {
 }
 
 func TestReloadKey(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 	next, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	m = next.(model)
@@ -280,7 +280,7 @@ func TestReloadKey(t *testing.T) {
 }
 
 func TestFooterGroupsActionsAndNavigation(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 	footer := m.footer()
 	if len(footer) > 3 || !strings.Contains(ansi.Strip(footer[0]), "Del uninstall") {
@@ -293,7 +293,7 @@ func TestFooterGroupsActionsAndNavigation(t *testing.T) {
 
 func TestHomeAndEndInOutput(t *testing.T) {
 	for _, mode := range []mode{outputMode, confirmMode} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m.showOutput("Output", strings.Repeat("Some output.\n", 50))
 		m.mode = mode
 		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEnd})
@@ -309,7 +309,7 @@ func TestHomeAndEndInOutput(t *testing.T) {
 
 func TestInstalledFilterUsesSearchPane(t *testing.T) {
 	for _, size := range [][2]int{{44, 14}, {100, 30}} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m.resize(size[0], size[1])
 		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
 			{Name: "git", Kind: commands.Formula, Installed: true},

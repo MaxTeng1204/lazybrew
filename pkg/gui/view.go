@@ -273,6 +273,9 @@ func (m model) render() string {
 		}
 		return ansi.Truncate(message, m.width, "…")
 	}
+	if m.boot.active {
+		return m.bootView()
+	}
 	if m.mode == helpMode {
 		background := m
 		background.mode = browseMode

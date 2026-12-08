@@ -34,7 +34,7 @@ case "$*" in
   *) exit 2;;
 esac
 `)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	m = updateModel(m, readPage(brew, installedPage, 0, "")())
 	m = updateModel(m, m.switchPage(outdatedPage)())
 	outdated, found := m.selected()
@@ -77,7 +77,7 @@ case "$*" in
   *) exit 2;;
 esac
 `)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	m.switchPage(discoverPage)
 	m.pages[discoverPage].query = "new"
 	updated, fetch := m.Update(pageLoaded{page: discoverPage, request: m.pages[discoverPage].request, rows: []commands.Entry{{Name: "acme/tools/new", Kind: commands.Formula}}})
@@ -102,7 +102,7 @@ esac
 }
 
 func TestTypedInstallAndBrewfileArguments(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m.switchPage(discoverPage)
 	m.choose(m.actions()[0])
 	m.input.SetValue("--force")
@@ -137,7 +137,7 @@ case "$*" in
     exit 1;;
 esac
 `)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
 		{Name: "python@3.14", Kind: commands.Formula, Installed: true},
 		{Name: "bruno", Kind: commands.Cask, Installed: true},
@@ -167,7 +167,7 @@ esac
 func TestBrewfileConfirmationAndInput(t *testing.T) {
 	for _, verb := range []string{"dump", "check", "install"} {
 		t.Run(verb, func(t *testing.T) {
-			m := NewModel("/unused/brew")
+			m := newTestModel("/unused/brew")
 			m.choose(prompt(change("", "", "Bundle", "bundle", verb), fileInput))
 			m = updateModel(m, tea.PasteMsg{Content: "first\nsecond"})
 			if m.inputError == "" || m.input.Value() != "" {
@@ -192,7 +192,7 @@ func TestBrewfileConfirmationAndInput(t *testing.T) {
 
 func TestTapInputRejectsInvalidNames(t *testing.T) {
 	for _, name := range []string{"just-a-name", "owner//tap", "owner/tap/extra", "owner/tap name"} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m.choose(prompt(change("n", "add tap", "Add tap", "tap"), tapInput))
 		m.input.SetValue(name)
 		m.submitInput()
@@ -213,7 +213,7 @@ case "$*" in
   *) exit 2 ;;
 esac
 `)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	m = updateModel(m, m.switchPage(outdatedPage)())
 	assertBlocked := func(m model) {
 		t.Helper()

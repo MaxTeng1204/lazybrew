@@ -25,7 +25,7 @@ func TestTerminalThemes(t *testing.T) {
 	} {
 		for _, size := range [][2]int{{44, 14}, {100, 30}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", theme.name, size[0], size[1]), func(t *testing.T) {
-				m := NewModel("/unused/brew")
+				m := newTestModel("/unused/brew")
 				m = updateModel(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
 					{Name: "first", Kind: commands.Formula, Installed: true},
@@ -98,7 +98,7 @@ func TestTerminalThemes(t *testing.T) {
 }
 
 func TestPaneBorderTitleKeepsContentAndCorners(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	for _, title := range []string{"Discover", "Discover / 界界界界界界界界"} {
 		screen := ansi.Strip(m.panel(title, "First row\nLast row", 22, 4, true))
 		lines := strings.Split(screen, "\n")

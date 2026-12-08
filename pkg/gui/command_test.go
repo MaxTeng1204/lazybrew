@@ -53,7 +53,7 @@ printf '\naccepted\n'
 printf 'test failure\n' >&2
 exit 7
 `)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 	m = updateModel(m, tea.KeyPressMsg{Code: 'R', Text: "R"})
 	if m.mode != confirmMode || !strings.Contains(m.output.GetContent(), "brew reinstall --formula git") {
@@ -115,7 +115,7 @@ func TestCommandInterrupt(t *testing.T) {
 printf 'ready\n'
 read -r response
 `)
-	m := NewModel(brew)
+	m := newTestModel(brew)
 	cmd := m.runCommand(inspect("", "", "Test command", "info"))
 	m = startTestCommand(t, m, cmd)
 	session := m.command
@@ -132,7 +132,7 @@ read -r response
 }
 
 func TestCommandStartFailure(t *testing.T) {
-	m := NewModel("/missing/brew")
+	m := newTestModel("/missing/brew")
 	cmd := m.runCommand(inspect("", "", "Information", "info"))
 	m = updateModel(m, cmd())
 	if m.running || m.mode != outputMode || !strings.Contains(m.logView.GetContent(), "Failed") {
@@ -141,7 +141,7 @@ func TestCommandStartFailure(t *testing.T) {
 }
 
 func TestCommandOutputPreservesScrollAndStripsSplitEscapes(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m.runCommand(inspect("", "", "Test output", "info"))
 	m.resize(m.width, m.height)
 	m.command = &commandSession{events: make(chan tea.Msg)}
@@ -164,7 +164,7 @@ func TestCommandOutputPreservesScrollAndStripsSplitEscapes(t *testing.T) {
 func TestCommandPaneFitsBelowDetails(t *testing.T) {
 	for _, size := range [][2]int{{44, 14}, {44, 24}, {70, 18}, {76, 14}, {80, 24}, {132, 35}} {
 		for _, mode := range []mode{browseMode, inputMode, confirmMode, outputMode} {
-			m := NewModel("/unused/brew")
+			m := newTestModel("/unused/brew")
 			m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 			m.choose(change("R", "reinstall", "Reinstall package", "reinstall", "--formula", "owner/tap/package-with-a-long-name"))
 			m.mode = mode
@@ -200,7 +200,7 @@ func TestCommandPaneFitsBelowDetails(t *testing.T) {
 
 func TestMinimumTerminalShowsCommandLog(t *testing.T) {
 	for _, p := range []page{outdatedPage, servicesPage} {
-		m := NewModel("/unused/brew")
+		m := newTestModel("/unused/brew")
 		m.resize(minTerminalWidth, minTerminalHeight)
 		m.switchPage(p)
 		m = updateModel(m, pageLoaded{page: p, request: m.pages[p].request, rows: []commands.Entry{{Name: "redis", Kind: commands.Formula, Installed: true}}})
@@ -214,7 +214,7 @@ func TestMinimumTerminalShowsCommandLog(t *testing.T) {
 }
 
 func TestWrappedCommandFollowsFirstPrompt(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m.resize(minTerminalWidth, minTerminalHeight)
 	m.choose(change("", "", "Check Brewfile", "bundle", "check", "--file="+strings.Repeat("directory/", 10)+"Brewfile"))
 	m = updateModel(m, tea.KeyPressMsg{Code: 'y', Text: "y"})
@@ -225,7 +225,7 @@ func TestWrappedCommandFollowsFirstPrompt(t *testing.T) {
 }
 
 func TestInterruptBeforeCommandStarts(t *testing.T) {
-	m := NewModel(fakeBrew(t, "exit 0"))
+	m := newTestModel(fakeBrew(t, "exit 0"))
 	start := m.runCommand(change("p", "pin", "Pin package", "pin", "demo"))
 	m = updateModel(m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	finished, ok := start().(commandFinished)
@@ -239,7 +239,7 @@ func TestInterruptBeforeCommandStarts(t *testing.T) {
 }
 
 func TestInterruptDuringStartupHandoff(t *testing.T) {
-	m := NewModel(fakeBrew(t, "printf ready; exec sleep 4"))
+	m := newTestModel(fakeBrew(t, "printf ready; exec sleep 4"))
 	start := m.runCommand(inspect("", "", "test", "config"))
 	started := start().(commandStarted)
 	if msg := nextCommandEvent(t, started.session); msg != commandOutput("ready") {
@@ -256,7 +256,7 @@ func TestInterruptDuringStartupHandoff(t *testing.T) {
 }
 
 func TestInterruptWhilePasteIsBlocked(t *testing.T) {
-	m := NewModel(fakeBrew(t, "stty raw -echo; printf ready; exec sleep 4"))
+	m := newTestModel(fakeBrew(t, "stty raw -echo; printf ready; exec sleep 4"))
 	cmd := m.runCommand(inspect("", "", "test", "config"))
 	m = startTestCommand(t, m, cmd)
 	session := m.command
@@ -302,7 +302,7 @@ func TestCommandBatchesOutputBeforeCompletion(t *testing.T) {
 }
 
 func TestHiddenRunningCommandAcceptsOnlyInterrupt(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	start := m.runCommand(inspect("", "", "Test command", "info"))
 	m = updateModel(m, tea.WindowSizeMsg{Width: minTerminalWidth - 1, Height: minTerminalHeight})
 	if screen := m.render(); !strings.Contains(screen, "Ctrl+C stop") || strings.Contains(screen, "q quit") {
@@ -350,7 +350,7 @@ func TestCommandInput(t *testing.T) {
 }
 
 func TestCommandLogTrimsCleanUTF8(t *testing.T) {
-	m := NewModel("/unused/brew")
+	m := newTestModel("/unused/brew")
 	m.runCommand(inspect("", "", "Test output", "info"))
 	m.command = &commandSession{}
 	m = updateModel(m, commandOutput("🍺"[:2]))

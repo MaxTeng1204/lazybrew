@@ -30,6 +30,11 @@ You’ll need macOS, Go 1.26+, `brew` on your `PATH`, and a terminal at least
 44 columns by 14 rows. For an installed build, put Go’s bin directory on your
 `PATH` and run `lazybrew`.
 
+On launch, a startup screen shows the Lazybrew logo, a numbered list of steps,
+and a **Loading** spinner while it reads your installed packages and install
+analytics. Each step is marked **Completed** as it finishes. It opens
+the main view when every step finishes; press **Esc** or **Enter** to skip.
+
 Press **/** or click the field above the list to filter the current tab.
 On Discover, the same field searches the Homebrew catalog as you type.
 The muted hint disappears when you focus the field.
