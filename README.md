@@ -32,6 +32,7 @@ You’ll need macOS, Go 1.26+, `brew` on your `PATH`, and a terminal at least
 
 Press **/** or click the field above the list to filter the current tab.
 On Discover, the same field searches the Homebrew catalog as you type.
+The muted hint disappears when you focus the field.
 Press **Ctrl+F** from any tab to go straight to catalog search. Press **Enter**
 or **Tab** to return to the list, or **Esc** to clear the field while editing.
 Try searching for `ripgrep`. Select a result and press

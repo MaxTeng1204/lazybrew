@@ -194,6 +194,7 @@ func (m *model) focusSearchBar() tea.Cmd {
 func (m *model) openInput(kind inputKind) tea.Cmd {
 	m.mode, m.inputKind, m.inputError = inputMode, kind, ""
 	m.input.Prompt = "› "
+	m.input.Placeholder = ""
 	if kind == searchInput || kind == filterInput {
 		m.input.Prompt = "/ "
 	}
@@ -201,10 +202,8 @@ func (m *model) openInput(kind inputKind) tea.Cmd {
 	switch kind {
 	case filterInput:
 		m.input.SetValue(m.pages[m.page].filter)
-		m.input.Placeholder = "Filter this tab…"
 	case searchInput:
 		m.input.SetValue(m.pages[discoverPage].query)
-		m.input.Placeholder = "Search packages…"
 	case packageInput:
 		m.input.Placeholder = "name or owner/tap/name"
 	case tapInput:

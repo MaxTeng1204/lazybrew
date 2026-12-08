@@ -234,29 +234,38 @@ func (m model) searchHeight() int {
 	if m.height < 18 {
 		return 1
 	}
+	if m.height >= 24 {
+		return 5
+	}
 	return 3
 }
 
 func (m model) searchBar(width int) string {
-	title, placeholder := "Filter", "Filter this tab…"
+	title, placeholder := "Filter", "Filter this tab"
 	value := m.pages[m.page].filter
+	if m.page <= discoverPage {
+		placeholder = "Search packages"
+	}
 	if m.page == discoverPage {
-		title, placeholder = "Search", "Search packages…"
+		title = "Search"
 		value = m.pages[m.page].query
 	}
 	field := "/ " + value
 	if m.searchFocused() {
 		field = m.input.View()
 	} else if value == "" {
-		field += placeholder
+		hint := lipgloss.NewStyle().Foreground(m.theme.border).Faint(m.theme.border == nil)
+		field += hint.Render(placeholder)
 	}
-	if m.searchHeight() == 1 {
+	height := m.searchHeight()
+	if height == 1 {
 		if m.searchFocused() {
 			field = lipgloss.NewStyle().Underline(true).Render(field)
 		}
 		return ansi.Truncate(field, width, "…")
 	}
-	return m.panel(title, field, width, m.searchHeight(), m.searchFocused())
+	padding := strings.Repeat("\n", (height-3)/2)
+	return m.panel(title, padding+field, width, height, m.searchFocused())
 }
 
 func (m model) render() string {

@@ -187,7 +187,7 @@ func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 		m := NewModel("/unused/brew")
 		m.switchPage(p)
 		placeholder := "/ Filter this tab"
-		if p == discoverPage {
+		if p <= discoverPage {
 			placeholder = "/ Search packages"
 		}
 		if top := ansi.Strip(m.render()); !strings.Contains(top, placeholder) {
@@ -218,6 +218,23 @@ func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 		m = updateModel(m, tea.KeyPressMsg{Code: 'r', Text: "r"})
 		if m.mode != inputMode || m.input.Value() != "r" || m.running {
 			t.Fatal("typing in search should not trigger an action")
+		}
+	}
+}
+
+func TestSearchBarCentersPromptAndHidesHintOnFocus(t *testing.T) {
+	for _, height := range []int{14, 18, 24} {
+		m := NewModel("/unused/brew")
+		m.resize(80, height)
+		center := 2 + m.searchHeight()/2
+		idle := strings.Split(m.render(), "\n")[center]
+		if !strings.Contains(ansi.Strip(idle), "/ Search packages") || !strings.Contains(idle, "\x1b[2mSearch packages") {
+			t.Errorf("at height %d the center row should show a muted hint: %q", height, idle)
+		}
+		m = click(m, 2, center)
+		focused := ansi.Strip(strings.Split(m.render(), "\n")[center])
+		if !m.searchFocused() || !strings.Contains(focused, "/") || strings.Contains(focused, "Search packages") {
+			t.Errorf("at height %d focusing should keep the slash centered and hide the hint: %q", height, focused)
 		}
 	}
 }
