@@ -223,18 +223,21 @@ func TestFilterAndSearchKeysAreConsistentAcrossTabs(t *testing.T) {
 }
 
 func TestSearchBarCentersPromptAndHidesHintOnFocus(t *testing.T) {
-	for _, height := range []int{14, 18, 24} {
+	for _, size := range []struct{ width, height, searchRows int }{{44, 14, 1}, {80, 18, 3}, {100, 24, 3}} {
 		m := NewModel("/unused/brew")
-		m.resize(80, height)
-		center := 2 + m.searchHeight()/2
+		m.resize(size.width, size.height)
+		if width, height := lipgloss.Size(m.searchBar()); height != size.searchRows || (height > 1 && width != size.width) {
+			t.Fatalf("at %dx%d the search bar rendered %dx%d", size.width, size.height, width, height)
+		}
+		center := 2 + size.searchRows/2
 		idle := strings.Split(m.render(), "\n")[center]
 		if !strings.Contains(ansi.Strip(idle), "/ Search packages") || !strings.Contains(idle, "\x1b[2mSearch packages") {
-			t.Errorf("at height %d the center row should show a muted hint: %q", height, idle)
+			t.Errorf("at height %d the center row should show a muted hint: %q", size.height, idle)
 		}
-		m = click(m, 2, center)
+		m = click(m, size.width-2, center)
 		focused := ansi.Strip(strings.Split(m.render(), "\n")[center])
 		if !m.searchFocused() || !strings.Contains(focused, "/") || strings.Contains(focused, "Search packages") {
-			t.Errorf("at height %d focusing should keep the slash centered and hide the hint: %q", height, focused)
+			t.Errorf("at height %d focusing should keep the slash centered and hide the hint: %q", size.height, focused)
 		}
 	}
 }

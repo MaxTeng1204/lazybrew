@@ -15,7 +15,7 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		return nil
 	}
 	layout := m.layout(len(m.footer()))
-	if msg.Y >= 2 && msg.Y < layout.top && msg.X < layout.left && m.mode == browseMode {
+	if msg.Y >= 2 && msg.Y < layout.top && m.mode == browseMode {
 		m.gPending = false
 		return m.focusSearchBar()
 	}

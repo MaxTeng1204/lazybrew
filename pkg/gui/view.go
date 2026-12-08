@@ -156,7 +156,7 @@ func (m *model) resize(width, height int) {
 	m.table.SetCursor(m.table.Cursor())
 	m.keepSelectionVisible()
 	if m.searchFocused() {
-		m.input.SetWidth(layout.left - 4 - len(m.input.Prompt))
+		m.input.SetWidth(width - 4 - len(m.input.Prompt))
 	} else {
 		m.input.SetWidth(layout.right - 7)
 	}
@@ -234,13 +234,10 @@ func (m model) searchHeight() int {
 	if m.height < 18 {
 		return 1
 	}
-	if m.height >= 24 {
-		return 5
-	}
 	return 3
 }
 
-func (m model) searchBar(width int) string {
+func (m model) searchBar() string {
 	title, placeholder := "Filter", "Filter this tab"
 	value := m.pages[m.page].filter
 	if m.page <= discoverPage {
@@ -262,10 +259,9 @@ func (m model) searchBar(width int) string {
 		if m.searchFocused() {
 			field = lipgloss.NewStyle().Underline(true).Render(field)
 		}
-		return ansi.Truncate(field, width, "…")
+		return ansi.Truncate(field, m.width, "…")
 	}
-	padding := strings.Repeat("\n", (height-3)/2)
-	return m.panel(title, padding+field, width, height, m.searchFocused())
+	return m.panel(title, field, m.width, height, m.searchFocused())
 }
 
 func (m model) render() string {
@@ -327,7 +323,7 @@ func (m model) render() string {
 	} else if m.pages[m.page].loading {
 		notice = "Loading " + strings.ToLower(pageNames[m.page]) + "…  " + notice
 	}
-	screen := []string{top, strings.Join(m.tabs(), ""), m.searchBar(layout.left), body, " " + ansi.Truncate(notice, m.width-1, "…")}
+	screen := []string{top, strings.Join(m.tabs(), ""), m.searchBar(), body, " " + ansi.Truncate(notice, m.width-1, "…")}
 	return strings.Join(append(screen, footer...), "\n")
 }
 
