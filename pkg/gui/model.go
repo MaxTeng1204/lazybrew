@@ -105,6 +105,12 @@ type detailsRequest struct {
 	cancel  context.CancelFunc
 }
 
+// linkOpened reports the result of H and B.
+type linkOpened struct {
+	url string
+	err error
+}
+
 type packageDetailsLoaded struct {
 	request *detailsRequest
 	details *commands.PackageDetails
@@ -129,6 +135,7 @@ type model struct {
 	theme                 palette
 	boot                  bootState
 	brew                  string
+	opener                string // opens links; open on macOS
 	width, height         int
 	page                  page
 	pages                 [pageCount]pageState
@@ -176,7 +183,7 @@ type model struct {
 
 func NewModel(brew string) model {
 	m := model{
-		brew: brew, width: 80, height: 24,
+		brew: brew, opener: "open", width: 80, height: 24,
 		table: table.New(table.WithFocused(true)),
 		input: textinput.New(), output: viewport.New(), logView: viewport.New(),
 	}
@@ -646,6 +653,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.syncTable(true)
 			}
 		}
+	case linkOpened:
+		switch {
+		case errors.Is(msg.err, errNoHomepage):
+			m.notice = "This package lists no homepage."
+		case msg.err != nil:
+			m.notice = commands.PlainOutput(fmt.Sprintf("Could not open %s: %v", msg.url, msg.err))
+		default:
+			m.notice = "Opened " + commands.PlainOutput(msg.url)
+		}
 	case packageDetailsLoaded:
 		state := &m.pages[discoverPage]
 		if msg.request == m.detailsRequest && msg.request.catalog == state.request {
@@ -1000,6 +1016,10 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.focusCommandLog()
 	case "S":
 		m.openSort()
+	case "H":
+		return m.openHomepage()
+	case "B":
+		return m.openFormulaPage()
 
 	case "ctrl+f":
 		return m.openSearch()
