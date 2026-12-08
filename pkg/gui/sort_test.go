@@ -145,11 +145,44 @@ func TestSortPopupClosesWithoutChangingTheOrder(t *testing.T) {
 	}
 }
 
+func TestDefaultSorts(t *testing.T) {
+	m := newTestModel("/unused/brew")
+	for page, want := range map[page]sortKey{
+		installedPage: sortName, outdatedPage: sortName, discoverPage: sortInstalls,
+		servicesPage: sortName, tapsPage: sortName, maintenancePage: sortName,
+	} {
+		if got := m.sorts[page].key; got != want || m.sorts[page].reverse {
+			t.Errorf("%s defaults to sort %d, want %d", pageNames[page], got, want)
+		}
+	}
+}
+
+func TestDatesArrivingLateReorderAnUpdatedSortAndKeepTheSelection(t *testing.T) {
+	m := newTestModel("/unused/brew")
+	m = updateModel(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
+		{Name: "alpha", Kind: commands.Formula, Installed: true},
+		{Name: "beta", Kind: commands.Cask, Installed: true},
+		{Name: "delta", Kind: commands.Formula, Installed: true},
+		{Name: "gamma", Kind: commands.Cask, Installed: true},
+	}})
+	m = press(m, "S", "6", "j")
+	if got := names(m); !slices.Equal(got, []string{"alpha", "beta", "delta", "gamma"}) {
+		t.Fatalf("before the dates load the rows stay in name order, got %v", got)
+	}
+	m = updateModel(m, installedTimesLoaded{request: m.sizesRequest, times: map[string]int64{
+		"Formula/alpha": 100, "Cask/beta": 400, "Formula/delta": 300,
+	}})
+	if got := names(m); !slices.Equal(got, []string{"beta", "delta", "alpha", "gamma"}) {
+		t.Fatalf("newest first with undated packages last, got %v", got)
+	}
+	if row, _ := m.selected(); row.Name != "beta" {
+		t.Fatalf("the selected package should not change under the cursor, got %q", row.Name)
+	}
+}
+
 func TestSortIsPerPageAndDiscoverRanksByInstallsByDefault(t *testing.T) {
 	m := sortModel(t)
-	if m.sorts[discoverPage].key != sortInstalls || m.sorts[installedPage].key != sortName {
-		t.Fatalf("defaults: %+v", m.sorts)
-	}
 	m = press(m, "S", "5")
 	if m.sorts[installedPage].key != sortSize || m.sorts[discoverPage].key != sortInstalls {
 		t.Fatalf("sorting Installed changed another page: %+v", m.sorts)
@@ -259,5 +292,28 @@ func TestSortKeyIsInTheFooterAndHelp(t *testing.T) {
 		if w, h := lipgloss.Size(m.render()); w != size[0] || h != size[1] {
 			t.Errorf("browse view at %dx%d rendered %dx%d", size[0], size[1], w, h)
 		}
+	}
+}
+
+func TestSortByUpdateDate(t *testing.T) {
+	m := sortModel(t)
+	m = updateModel(m, installedTimesLoaded{request: m.sizesRequest, times: map[string]int64{
+		"Formula/alpha": 300, "Cask/beta": 100, "Formula/delta": 500, "Cask/gamma": 200,
+	}})
+	for _, test := range []struct {
+		name string
+		keys []string
+		want []string
+	}{
+		{"newest first, unknown last", []string{"S", "6"}, []string{"delta", "alpha", "gamma", "beta", "zed"}},
+		{"oldest first, unknown still last", []string{"S", "6", "S", "6"}, []string{"beta", "gamma", "alpha", "delta", "zed"}},
+	} {
+		if got := names(press(m, test.keys...)); !slices.Equal(got, test.want) {
+			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
+		}
+	}
+	m.visible[0].Description = ""
+	if _, details := m.summary(60); !strings.Contains(squash(details), "Updated 1970-01-01") {
+		t.Errorf("Details should show the update date:\n%s", details)
 	}
 }

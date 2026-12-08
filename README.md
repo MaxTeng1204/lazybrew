@@ -41,8 +41,11 @@ The muted hint disappears when you focus the field.
 Press **Ctrl+F** from any tab to go straight to catalog search. Press **Enter**
 or **Tab** to return to the list, or **Esc** to clear the field while editing.
 Try searching for `ripgrep`. Select a result and press
-**Enter** again for Homebrew’s full package info. Use **Tab** to switch views
-and **?** to see available shortcuts. The focused pane has an underlined title
+**Enter** again for Homebrew’s full package info. Use **Tab**, **Shift+Tab** or **1**–**6** to switch views
+and **?** to see available shortcuts. **h**/**l** (or **←**/**→**) move focus between
+the list, Details and the Command log, and **1**–**6** switch views from any
+pane; panes that hold more than fits show a
+scrollbar on their right border. The focused pane has an underlined title
 in its border. On an installed formula, **d** shows its dependency tree and
 **D** shows its installed dependents. Press **Ctrl+O** to focus and scroll
 Details, then **Esc** to return. You can also click between Details and the
@@ -54,11 +57,13 @@ disk space they take. If a running command is hidden after resizing,
 a command that ignores the interrupt.
 
 Press **S** on Installed, Outdated or Discover to open the sort popup. Choose
-**Name**, **Formulae first**, **Casks first**, **Installs** or **Size** with
-**↑/↓** and **Enter**, the keys **1**–**5**, or a click. Choosing the active
-name, installs or size option again reverses it. The list jumps to the top
-whenever you apply a sort. Packages without a measured
-size stay at the bottom of a size sort. Each tab keeps its own order; Discover
+**Name**, **Formulae first**, **Casks first**, **Installs**, **Size** or
+**Updated** with **↑/↓** and **Enter**, the keys **1**–**6**, or a click.
+Choosing the active name, installs, size or updated option again reverses it.
+**Updated** uses the date Homebrew last installed or upgraded the package, which
+Details also shows. The list jumps to the top whenever you apply a sort.
+Packages without a measured size or update date stay at the bottom of that
+sort. Each tab keeps its own order; Discover
 starts with most installs first and the others with name.
 
 Use only trusted Brewfiles in Maintenance. Homebrew executes them as Ruby.
@@ -71,11 +76,12 @@ The demo uses sample Homebrew data. See the [recording script](docs/demo/record.
 
 The package list takes two thirds of the screen and shows an icon, **Version**,
 **Installs** (Homebrew’s 30-day installation counts) and **Size** for each
-package. The icons are [Nerd Font](https://www.nerdfonts.com/) glyphs, so use a
+package. Installed and Outdated also show **Updated**, the date Homebrew last
+installed or upgraded the package, between the name and Version. The icons are [Nerd Font](https://www.nerdfonts.com/) glyphs, so use a
 Nerd Font in your terminal. Size is the disk usage of all installed versions of
 a formula, and of a cask’s app; it reads **N/A** for packages that are not
 installed or cannot be measured. On narrow panes the list drops Installs, then
-Size, then Version to keep names readable. If the analytics
+Size, then Updated, then Version to keep names readable. If the analytics
 download fails, the startup step shows **Failed** and **Ctrl+R** on Discover
 retries it.
 

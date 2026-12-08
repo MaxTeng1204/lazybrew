@@ -128,9 +128,8 @@ func TestVimNavigation(t *testing.T) {
 			t.Fatalf("after %q selected %q, want %q", step.keys, row.Name, step.row)
 		}
 	}
-	m = updateModel(m, tea.KeyPressMsg{Code: 'h', Text: "h"})
-	if m.page != maintenancePage {
-		t.Fatal("h should wrap to the previous tab")
+	if m.page != installedPage || m.mode != browseMode {
+		t.Fatalf("h and l move between panes, not tabs: page %v, mode %v", m.page, m.mode)
 	}
 }
 

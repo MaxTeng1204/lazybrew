@@ -6,8 +6,10 @@ import (
 	"image/color"
 	"slices"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/table"
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/MaxTeng1204/lazybrew/pkg/commands"
@@ -49,7 +51,8 @@ func (p palette) highlight() lipgloss.Style {
 const helpText = `Navigate
 
   Tab / Shift+Tab      Next or previous tab
-  ←/→, h/l, 1–6         Switch tabs
+  1–6                  Switch tabs from any pane
+  ←/→, h/l             Move focus between the list, Details, and command log
   ↑/↓, j/k              Move or scroll
   PgUp / PgDn          Move a page
   Ctrl+u / Ctrl+d      Move half a page
@@ -62,14 +65,14 @@ const helpText = `Navigate
   Ctrl+O               Focus Details
   o                    Focus the command log
   /                    Search Discover or filter the current list
-  S                    Sort packages by name, type, installs, or size
+  S                    Sort packages by name, type, installs, size, or update date
   Ctrl+F               Focus the Homebrew search bar from any tab
   Enter / Tab          Return to the list while searching
   Esc                  Clear the search or filter while editing
   Ctrl+R               Reload the current listing
   ?                    Open or close keyboard help
   e                    Read a listing error
-  Esc, h, q            Leave command output
+  Esc, q               Leave command output
   q, Ctrl+C            Quit from the main view
 
 The footer shows common actions; this help includes every action for the selection.
@@ -189,6 +192,7 @@ const (
 	versionColumn
 	installsColumn
 	sizeColumn
+	updatedColumn
 )
 
 type listColumn struct {
@@ -215,8 +219,13 @@ func (m model) listColumns() []listColumn {
 	case maintenancePage:
 		title = "  Command"
 	default:
-		// Kept in priority order (Version, Size, Installs); a narrow pane drops the last ones first.
-		optional := []listColumn{{versionColumn, " Version", 12}, {sizeColumn, " Size", 11}, {installsColumn, " Installs", 9}}
+		// Kept in priority order (Version, Updated, Size, Installs); a narrow pane drops the last ones first.
+		// Updated needs an install receipt, so it only appears for installed packages.
+		optional := []listColumn{{versionColumn, " Version", 12}}
+		if m.page == installedPage || m.page == outdatedPage {
+			optional = append(optional, listColumn{updatedColumn, " Updated", 16}) // Wider than its text so the date sits further left, clear of Version.
+		}
+		optional = append(optional, listColumn{sizeColumn, " Size", 11}, listColumn{installsColumn, " Installs", 9})
 		kept := map[columnKind]listColumn{}
 		used := 0
 		for _, column := range optional {
@@ -226,7 +235,7 @@ func (m model) listColumns() []listColumn {
 			}
 		}
 		columns := []listColumn{{nameColumn, title, width - used}}
-		for _, kind := range []columnKind{versionColumn, installsColumn, sizeColumn} {
+		for _, kind := range []columnKind{updatedColumn, versionColumn, installsColumn, sizeColumn} {
 			if column, ok := kept[kind]; ok {
 				columns = append(columns, column)
 			}
@@ -289,6 +298,13 @@ func (m model) cell(kind columnKind, row commands.Entry) string {
 			version = "✓ " + version
 		}
 		return " " + version
+	case updatedColumn:
+		if seconds, ok := m.installedTime(row); ok {
+			return " " + time.Unix(seconds, 0).Format("2006-01-02")
+		} else if m.timesLoading && row.Installed {
+			return " …"
+		}
+		return " N/A"
 	case installsColumn:
 		text := "-"
 		if count, ok := m.installCounts[row.Kind+"/"+row.Name]; ok {
@@ -386,7 +402,8 @@ func (m model) render() string {
 	if m.mode == helpMode {
 		width, height := m.helpSize()
 		title := fmt.Sprintf("Keybindings · %s · %d%%", pageNames[m.page], int(m.output.ScrollPercent()*100))
-		return m.overlay(m.panel(title, m.output.View()+"\n\n"+m.theme.highlight().Render("↑/↓")+" scroll · "+m.theme.highlight().Render("Esc/q/?")+" close", width, height, true), width, height)
+		help := m.panel(title, m.output.View()+"\n\n"+m.theme.highlight().Render("↑/↓")+" scroll · "+m.theme.highlight().Render("Esc/q/?")+" close", width, height, true)
+		return m.overlay(m.scrollbar(help, viewportScroll(m.output)), width, height)
 	}
 	if m.mode == sortingMode {
 		width, height := m.sortPopupSize()
@@ -398,24 +415,26 @@ func (m model) render() string {
 
 	detailTitle, detail := m.detailView(layout, layout.detailHeight)
 	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused() && !m.searchFocused()
-	right := m.panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused)
+	right := m.scrollbar(m.panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused), m.detailScroll(layout))
 	title, log := "Command log", m.inventorySummary()
+	var logScroll scroll
 	switch {
 	case m.mode == confirmMode:
 		title += " · " + m.outputTitle
-		log = m.output.View()
+		log, logScroll = m.output.View(), viewportScroll(m.output)
 	case m.logTitle != "":
 		title += " · " + m.logTitle
-		log = m.logView.View()
+		log, logScroll = m.logView.View(), viewportScroll(m.logView)
 	}
 	if m.running {
 		title += " · Running"
 	}
-	log = m.panel(title, log, layout.right, layout.commandHeight, m.mode == confirmMode || m.commandFocused())
+	log = m.scrollbar(m.panel(title, log, layout.right, layout.commandHeight, m.mode == confirmMode || m.commandFocused()), logScroll)
 	body := right + "\n" + log
 	if layout.listHeight > 0 {
 		listTitle, list := m.listView()
-		left := m.panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode)
+		left := m.scrollbar(m.panel(listTitle, list, layout.left, layout.listHeight, m.mode == browseMode),
+			scroll{total: len(m.visible), offset: m.listOffset, visible: m.table.Height(), header: 1})
 		if layout.wide {
 			body = lipgloss.JoinHorizontal(lipgloss.Top, left, body)
 		} else {
@@ -462,7 +481,7 @@ func (m model) footer() []string {
 		if m.running {
 			keys = []shortcut{{"Enter", "send"}, {"Ctrl+C", "stop"}, {"PgUp/Dn", "scroll"}}
 		} else {
-			keys = []shortcut{{"↑/↓", "scroll"}, {"PgUp/Dn", "page"}, {"Esc", "back"}}
+			keys = []shortcut{{"↑/↓", "scroll"}, {"PgUp/Dn", "page"}, {"h/l", "pane"}, {"Esc", "back"}}
 		}
 	default:
 		for _, action := range m.actions() {
@@ -482,7 +501,7 @@ func (m model) footer() []string {
 		if m.page == discoverPage {
 			hint = "search"
 		}
-		keys = []shortcut{{"Tab", "tabs"}, {"↑/↓", "move"}, {"/", hint}}
+		keys = []shortcut{{"Tab", "tabs"}, {"↑/↓", "move"}, {"l", "details"}, {"/", hint}}
 		if m.sortable() {
 			keys = append(keys, shortcut{"S", "sort"})
 		}
@@ -627,6 +646,9 @@ func (m model) summary(width int) (string, string) {
 		fields = append(fields, [2]string{"Reason", row.Details.InstallReason})
 	}
 	fields = append(fields, [2]string{"Installed", row.Version}, [2]string{"Available", row.Latest})
+	if seconds, ok := m.installedTime(row); ok {
+		fields = append(fields, [2]string{"Updated", time.Unix(seconds, 0).Format("2006-01-02")})
+	}
 	details := row.Details
 	if details != nil {
 		fields = append(fields,
@@ -717,4 +739,50 @@ func (m model) inventorySummary() string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// scroll describes how much of a pane's content is on screen.
+type scroll struct {
+	total, offset, visible int
+	header                 int // border rows under the title that stay fixed, such as a table header
+}
+
+func viewportScroll(v viewport.Model) scroll {
+	return scroll{total: v.TotalLineCount(), offset: v.YOffset(), visible: v.VisibleLineCount()}
+}
+
+// detailScroll mirrors the choice detailView makes between the summary and the output viewport.
+func (m model) detailScroll(l layout) scroll {
+	switch {
+	case m.mode == browseMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused():
+		_, body := m.summary(l.right - 4)
+		lines := strings.Count(body, "\n") + 1
+		return scroll{total: lines, offset: detailScrollOffset(m.detailOffset, lines, l.detailHeight), visible: l.detailHeight - 2}
+	case m.mode == inputMode:
+		return scroll{}
+	default:
+		return viewportScroll(m.output)
+	}
+}
+
+// scrollbar draws a rail and thumb over the right border of a rendered panel when its content does not fit.
+func (m model) scrollbar(panel string, s scroll) string {
+	lines := strings.Split(panel, "\n")
+	track := len(lines) - 2 - s.header
+	if s.visible <= 0 || s.total <= s.visible || track < 1 {
+		return panel
+	}
+	size := min(track, max(1, track*s.visible/s.total))
+	start := (track - size) * min(max(s.offset, 0), s.total-s.visible) / (s.total - s.visible)
+	thumb := m.theme.highlight().Render("█")
+	rail := lipgloss.NewStyle().Foreground(m.theme.border).Faint(m.theme.border == nil).Render("░")
+	for i := range track {
+		line := lines[1+s.header+i]
+		cell := rail
+		if i >= start && i < start+size {
+			cell = thumb
+		}
+		lines[1+s.header+i] = ansi.Truncate(line, ansi.StringWidth(line)-1, "") + cell
+	}
+	return strings.Join(lines, "\n")
 }

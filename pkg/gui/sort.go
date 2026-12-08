@@ -19,6 +19,7 @@ const (
 	sortCasks
 	sortInstalls
 	sortSize
+	sortUpdated
 	sortKeyCount
 )
 
@@ -29,7 +30,7 @@ type sortSpec struct {
 }
 
 func (k sortKey) reversible() bool {
-	return k == sortName || k == sortInstalls || k == sortSize
+	return k == sortName || k == sortInstalls || k == sortSize || k == sortUpdated
 }
 
 func sortLabel(key sortKey, reverse bool) string {
@@ -48,6 +49,8 @@ func sortLabel(key sortKey, reverse bool) string {
 		return "Casks first"
 	case sortInstalls:
 		return pick("Installs, most first", "Installs, fewest first")
+	case sortUpdated:
+		return pick("Updated, newest first", "Updated, oldest first")
 	}
 	return pick("Size, largest first", "Size, smallest first")
 }
@@ -100,17 +103,30 @@ func (m model) installCount(row commands.Entry) uint64 {
 
 // installedSize is the measured size in KiB; it is unknown for packages that are not installed.
 func (m model) installedSize(row commands.Entry) (uint64, bool) {
-	kb, ok := m.sizes[row.Kind+"/"+row.Name[strings.LastIndex(row.Name, "/")+1:]]
+	kb, ok := m.sizes[dirKey(row)]
 	return kb, ok && row.Installed
+}
+
+// installedTime is when the package was last installed or upgraded; it is unknown for packages that are not installed.
+func (m model) installedTime(row commands.Entry) (int64, bool) {
+	seconds, ok := m.updated[dirKey(row)]
+	return seconds, ok && row.Installed
+}
+
+// dirKey names a package the way Homebrew's Cellar and Caskroom do, without the tap prefix.
+func dirKey(row commands.Entry) string {
+	return row.Kind + "/" + row.Name[strings.LastIndex(row.Name, "/")+1:]
 }
 
 // listItem is a row on its way into the table, with the sort inputs looked up once instead of per comparison.
 type listItem struct {
-	row       commands.Entry
-	selected  bool
-	count     uint64
-	size      uint64
-	sizeKnown bool
+	row          commands.Entry
+	selected     bool
+	count        uint64
+	size         uint64
+	sizeKnown    bool
+	updated      int64
+	updatedKnown bool
 }
 
 func (m model) sortList(items []listItem, spec sortSpec) {
@@ -120,6 +136,8 @@ func (m model) sortList(items []listItem, spec sortSpec) {
 			items[i].count = m.installCount(items[i].row)
 		case sortSize:
 			items[i].size, items[i].sizeKnown = m.installedSize(items[i].row)
+		case sortUpdated:
+			items[i].updated, items[i].updatedKnown = m.installedTime(items[i].row)
 		}
 	}
 	slices.SortStableFunc(items, compareItems(spec))
@@ -150,6 +168,13 @@ func compareItems(spec sortSpec) func(a, b listItem) int {
 				return btoi(!a.sizeKnown) - btoi(!b.sizeKnown) // Unknown sizes stay at the bottom either way.
 			}
 			return flip(cmp.Compare(b.size, a.size))
+		}
+	case sortUpdated:
+		return func(a, b listItem) int {
+			if a.updatedKnown != b.updatedKnown {
+				return btoi(!a.updatedKnown) - btoi(!b.updatedKnown) // Unknown dates stay at the bottom either way.
+			}
+			return flip(cmp.Compare(b.updated, a.updated))
 		}
 	}
 	return func(a, b listItem) int {

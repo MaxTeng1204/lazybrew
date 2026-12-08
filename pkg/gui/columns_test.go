@@ -1,8 +1,10 @@
 package gui
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/MaxTeng1204/lazybrew/pkg/commands"
@@ -149,7 +151,7 @@ func TestNarrowListDropsColumnsBeforeTheName(t *testing.T) {
 			}
 		}
 	}
-	if got := len(installedModel(t, 160, 30).listColumns()); got != 4 {
+	if got := len(installedModel(t, 160, 30).listColumns()); got != 5 {
 		t.Errorf("a wide list should show every column, got %d", got)
 	}
 }
@@ -224,5 +226,36 @@ func TestCommandLogShowsInventoryBeforeAnyCommand(t *testing.T) {
 	}
 	if got := newTestModel("/unused/brew").inventorySummary(); got != "No commands run yet." {
 		t.Errorf("before the inventory loads the log should say so, got %q", got)
+	}
+}
+
+func TestUpdatedColumnSitsBetweenPackageAndVersionOnInstalledAndOutdated(t *testing.T) {
+	m := installedModel(t, 140, 30)
+	m = updateModel(m, installedTimesLoaded{request: m.sizesRequest, times: map[string]int64{"Formula/git": 1_700_000_000}})
+	var kinds []columnKind
+	for _, column := range m.listColumns() {
+		kinds = append(kinds, column.kind)
+	}
+	if want := []columnKind{nameColumn, updatedColumn, versionColumn, installsColumn, sizeColumn}; !slices.Equal(kinds, want) {
+		t.Fatalf("installed columns = %v, want %v", kinds, want)
+	}
+	screen := ansi.Strip(m.render())
+	if !strings.Contains(screen, "Updated") || !strings.Contains(screen, time.Unix(1_700_000_000, 0).Format("2006-01-02")) {
+		t.Errorf("the date should be listed:\n%s", screen)
+	}
+	if strings.Index(screen, "Updated") > strings.Index(screen, "Version") {
+		t.Error("Updated should come before Version")
+	}
+	if !strings.Contains(screen, "N/A") {
+		t.Error("a package without a receipt should say N/A")
+	}
+
+	m.page = outdatedPage
+	if !slices.ContainsFunc(m.listColumns(), func(c listColumn) bool { return c.kind == updatedColumn }) {
+		t.Error("Outdated should show the Updated column")
+	}
+	m.page = discoverPage
+	if slices.ContainsFunc(m.listColumns(), func(c listColumn) bool { return c.kind == updatedColumn }) {
+		t.Error("Discover lists packages that are not installed, so it has no Updated column")
 	}
 }

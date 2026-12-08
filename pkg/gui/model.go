@@ -83,6 +83,12 @@ type installedSizesLoaded struct {
 	sizes   map[string]uint64
 }
 
+// installedTimesLoaded arrives before the sizes because reading receipts is far cheaper than measuring disks.
+type installedTimesLoaded struct {
+	request uint64
+	times   map[string]int64
+}
+
 type discoverSearchDue struct{ request uint64 }
 
 type pageLoaded struct {
@@ -129,7 +135,9 @@ type model struct {
 	discoverCache         []discoverResult
 	installCounts         commands.InstallCounts
 	sizes                 map[string]uint64
+	updated               map[string]int64
 	sizesLoading          bool
+	timesLoading          bool
 	sizesRequest          uint64
 	sizesCancel           context.CancelFunc
 	countsFailed          bool
@@ -573,6 +581,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sizes, m.sizesLoading = msg.sizes, false
 			m.syncTable(true)
 		}
+	case installedTimesLoaded:
+		if msg.request == m.sizesRequest {
+			m.updated, m.timesLoading = msg.times, false
+			m.syncTable(true)
+		}
 	case installCountsLoaded:
 		m.boot.complete(bootAnalytics, msg.err)
 		m.countsFailed, m.countsLoaded = msg.err != nil, true
@@ -757,12 +770,18 @@ func (m *model) loadSizes() tea.Cmd {
 	var ctx context.Context
 	ctx, m.sizesCancel = context.WithCancel(context.Background())
 	m.sizesRequest++
-	m.sizesLoading = true
+	m.sizesLoading, m.timesLoading = true, true
 	request, brew := m.sizesRequest, m.brew
-	return func() tea.Msg {
-		sizes, _ := commands.InstalledSizes(ctx, brew)
-		return installedSizesLoaded{request, sizes}
-	}
+	return tea.Batch(
+		func() tea.Msg {
+			times, _ := commands.InstalledTimes(ctx, brew)
+			return installedTimesLoaded{request: request, times: times}
+		},
+		func() tea.Msg {
+			sizes, _ := commands.InstalledSizes(ctx, brew)
+			return installedSizesLoaded{request: request, sizes: sizes}
+		},
+	)
 }
 
 func (m *model) loadSelectedDetails(row commands.Entry, selected bool) tea.Cmd {
@@ -895,8 +914,18 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case outputMode, helpMode:
 		output := m.activeOutput()
 		switch key {
-		case "esc", "h", "q":
+		case "esc", "q":
 			m.mode = browseMode
+		case "h", "left":
+			if m.commandFocused() && m.mode != helpMode {
+				m.focusDetails()
+			} else {
+				m.mode = browseMode
+			}
+		case "l", "right":
+			if m.focusedDetails() {
+				m.focusCommandLog()
+			}
 		case "?":
 			if m.mode == helpMode {
 				m.mode = browseMode
@@ -906,6 +935,11 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		case "G", "end":
 			output.GotoBottom()
 		default:
+			// The tab numbers work from every pane, not just the list.
+			if m.mode == outputMode && len(key) == 1 && key[0] >= '1' && key[0] <= '6' {
+				m.mode = browseMode
+				return m.switchPage(page(key[0] - '1'))
+			}
 			var cmd tea.Cmd
 			*output, cmd = output.Update(msg)
 			return cmd
@@ -951,10 +985,12 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch key {
 	case "q":
 		return tea.Quit
-	case "l", "tab", "right":
+	case "tab":
 		return m.switchPage((m.page + 1) % pageCount)
-	case "h", "shift+tab", "left":
+	case "shift+tab":
 		return m.switchPage((m.page + pageCount - 1) % pageCount)
+	case "l", "right":
+		m.focusDetails()
 	case "?":
 		m.showOutput("Keyboard help", m.keyboardHelp())
 		m.mode = helpMode
