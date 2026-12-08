@@ -186,3 +186,43 @@ func TestOtherPagesKeepIconsWithoutTheExtraColumns(t *testing.T) {
 		t.Errorf("services list is wrong:\n%s", screen)
 	}
 }
+
+// squash collapses runs of whitespace so tests do not depend on label padding.
+func squash(s string) string { return strings.Join(strings.Fields(ansi.Strip(s)), " ") }
+
+func TestDetailsShowDescriptionFirstAndAlignFields(t *testing.T) {
+	m := installedModel(t, 120, 30)
+	m.visible[m.table.Cursor()].Description = "Distributed VCS"
+	_, details := m.summary(60)
+	lines := strings.Split(ansi.Strip(details), "\n")
+	if len(lines) < 4 || lines[0] != "git" || lines[1] != "Distributed VCS" || lines[2] != "" {
+		t.Fatalf("name, description and a blank line should come first:\n%s", details)
+	}
+	var starts []int
+	for _, line := range lines[3:] {
+		if label, value, ok := strings.Cut(line, "  "); ok && label != "" && !strings.HasPrefix(label, "D") {
+			starts = append(starts, len(label)+len(value)-len(strings.TrimLeft(value, " ")))
+		}
+	}
+	for _, s := range starts {
+		if s != starts[0] {
+			t.Fatalf("field values should start in one column:\n%s", details)
+		}
+	}
+}
+
+func TestCommandLogShowsInventoryBeforeAnyCommand(t *testing.T) {
+	m := installedModel(t, 120, 30)
+	m = updateModel(m, installedSizesLoaded{request: m.sizesRequest, sizes: map[string]uint64{"Formula/git": 2048, "Cask/editor": 1 << 20}})
+	got := m.inventorySummary()
+	if want := "1 Formula installed taking 2.0 MiB\n1 Cask installed taking 1.0 GiB"; got != want {
+		t.Fatalf("inventory summary = %q, want %q", got, want)
+	}
+	m.pages[installedPage].rows[0].Details = &commands.PackageDetails{InstallReason: "Installed as a dependency"}
+	if got := m.inventorySummary(); !strings.HasPrefix(got, "1 Formula (incl. 1 deps) installed") {
+		t.Errorf("dependencies should be counted: %q", got)
+	}
+	if got := newTestModel("/unused/brew").inventorySummary(); got != "No commands run yet." {
+		t.Errorf("before the inventory loads the log should say so, got %q", got)
+	}
+}

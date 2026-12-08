@@ -46,7 +46,10 @@ and **?** to see available shortcuts. The focused pane has an underlined title
 in its border. On an installed formula, **d** shows its dependency tree and
 **D** shows its installed dependents. Press **Ctrl+O** to focus and scroll
 Details, then **Esc** to return. You can also click between Details and the
-completed Command log. If a running command is hidden after resizing,
+completed Command log. Details lead with the description, then align the
+other fields in labelled rows. Until you run a command, the Command log shows
+how many formulae (including dependencies) and casks are installed and the
+disk space they take. If a running command is hidden after resizing,
 **Ctrl+C** can still interrupt it. Press **Ctrl+C** a second time to force-stop
 a command that ignores the interrupt.
 

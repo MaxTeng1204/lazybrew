@@ -43,7 +43,7 @@ esac
 		t.Fatalf("outdated cask should keep the installed tap identity: %+v", outdated)
 	}
 	_, summary := m.summary(80)
-	if !strings.Contains(summary, "https://github.com/acme/editor") || !strings.Contains(summary, "Dependencies  git, runtime") {
+	if !strings.Contains(summary, "https://github.com/acme/editor") || !strings.Contains(squash(summary), "Depends on git, runtime") {
 		t.Fatalf("Outdated should show installed cask metadata:\n%s", summary)
 	}
 	m = updateModel(m, m.switchPage(servicesPage)())
@@ -63,8 +63,8 @@ esac
 	}
 	m.table.SetCursor(1)
 	_, summary = m.summary(80)
-	for _, want := range []string{"License  GPL-2.0-only", "Tap  homebrew/core", "Dependencies  pcre2", "Build dependencies  gettext", "Restart the shell."} {
-		if !strings.Contains(summary, want) {
+	for _, want := range []string{"License GPL-2.0-only", "Tap homebrew/core", "Depends on pcre2", "Build deps gettext", "Restart the shell."} {
+		if !strings.Contains(squash(summary), want) {
 			t.Errorf("formula details missing %q:\n%s", want, summary)
 		}
 	}
@@ -89,8 +89,8 @@ esac
 	m = click(m, m.layout(len(m.footer())).left+2, m.layout(len(m.footer())).detailTop()+1)
 	result := fetch()
 	m = updateModel(m, result)
-	for _, want := range []string{"A new tool", "License  MIT", "Available  1.2"} {
-		if !strings.Contains(m.output.GetContent(), want) {
+	for _, want := range []string{"A new tool", "License MIT", "Available 1.2"} {
+		if !strings.Contains(squash(m.output.GetContent()), want) {
 			t.Errorf("focused Details missing %q:\n%s", want, m.output.GetContent())
 		}
 	}
