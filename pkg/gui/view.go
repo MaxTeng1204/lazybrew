@@ -748,7 +748,7 @@ func (m model) detailScroll(l layout) scroll {
 	}
 }
 
-// scrollbar draws a thumb over the right border of a rendered panel when its content does not fit.
+// scrollbar draws a rail and thumb over the right border of a rendered panel when its content does not fit.
 func (m model) scrollbar(panel string, s scroll) string {
 	lines := strings.Split(panel, "\n")
 	track := len(lines) - 2 - s.header
@@ -757,10 +757,15 @@ func (m model) scrollbar(panel string, s scroll) string {
 	}
 	size := min(track, max(1, track*s.visible/s.total))
 	start := (track - size) * min(max(s.offset, 0), s.total-s.visible) / (s.total - s.visible)
-	thumb := m.theme.highlight().Render("┃")
-	for i := start; i < start+size; i++ {
+	thumb := m.theme.highlight().Render("█")
+	rail := lipgloss.NewStyle().Foreground(m.theme.border).Faint(m.theme.border == nil).Render("░")
+	for i := range track {
 		line := lines[1+s.header+i]
-		lines[1+s.header+i] = ansi.Truncate(line, ansi.StringWidth(line)-1, "") + thumb
+		cell := rail
+		if i >= start && i < start+size {
+			cell = thumb
+		}
+		lines[1+s.header+i] = ansi.Truncate(line, ansi.StringWidth(line)-1, "") + cell
 	}
 	return strings.Join(lines, "\n")
 }

@@ -54,7 +54,7 @@ func TestLWithoutCommandLogStaysInDetails(t *testing.T) {
 
 func TestScrollbarAppearsOnlyWhenContentOverflows(t *testing.T) {
 	m := installedModel(t, 120, 30)
-	if strings.Contains(m.render(), "┃") {
+	if strings.Contains(m.render(), "█") {
 		t.Fatal("no pane overflows, so there should be no scrollbar")
 	}
 	var rows []commands.Entry
@@ -62,12 +62,12 @@ func TestScrollbarAppearsOnlyWhenContentOverflows(t *testing.T) {
 		rows = append(rows, commands.Entry{Name: fmt.Sprintf("pkg%03d", i), Kind: commands.Formula, Installed: true})
 	}
 	m = updateModel(m, pageLoaded{page: installedPage, request: m.pages[installedPage].request, rows: rows})
-	if !strings.Contains(m.render(), "┃") {
+	if !strings.Contains(m.render(), "█") {
 		t.Fatal("a long list should show a scrollbar")
 	}
 	thumb := func(m model) int {
 		for i, line := range strings.Split(ansi.Strip(m.render()), "\n") {
-			if r := []rune(line); len(r) > 78 && strings.Contains(string(r[:80]), "┃") {
+			if r := []rune(line); len(r) > 78 && strings.Contains(string(r[:80]), "█") {
 				return i
 			}
 		}
@@ -84,7 +84,7 @@ func TestScrollbarFollowsCommandLog(t *testing.T) {
 	m := installedModel(t, 120, 30)
 	m.logTitle = "Update"
 	m.logView.SetContent(strings.Repeat("line\n", 100))
-	if !strings.Contains(m.scrollbar(strings.Repeat("│x│\n", 6)+"│x│", viewportScroll(m.logView)), "┃") {
+	if !strings.Contains(m.scrollbar(strings.Repeat("│x│\n", 6)+"│x│", viewportScroll(m.logView)), "█") {
 		t.Fatal("a long command log should draw a thumb")
 	}
 }
