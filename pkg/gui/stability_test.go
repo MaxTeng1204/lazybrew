@@ -35,45 +35,6 @@ func TestSecondCtrlCForcesStopOfCommandThatIgnoresInterrupt(t *testing.T) {
 	}
 }
 
-func TestFormulaSizeWaitsForSelectionToRest(t *testing.T) {
-	m := newTestModel("/unused/brew")
-	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
-		{Name: "git", Kind: commands.Formula, Installed: true},
-		{Name: "wget", Kind: commands.Formula, Installed: true},
-	}})
-	row, _ := m.selected()
-	if m.sizeDue != "git" || len(m.formulaSizesPending) != 0 {
-		t.Fatal("selecting a formula should schedule a lookup, not start brew")
-	}
-	m.sizeDue = "" // Update already scheduled the timer; schedule it again to capture it.
-	tick := m.loadFormulaSize(row, true)
-	if tick == nil || len(m.formulaSizesPending) != 0 {
-		t.Fatal("selecting a formula should schedule a lookup, not start brew")
-	}
-	if m.loadFormulaSize(row, true) != nil {
-		t.Fatal("one selection should schedule one lookup")
-	}
-	due, ok := tick().(formulaSizeDue)
-	if !ok || due.name != "git" {
-		t.Fatalf("unexpected timer message: %+v", due)
-	}
-
-	// The cursor moved on before the timer fired: no brew process for the skipped row.
-	m.table.SetCursor(1)
-	m = updateModel(m, due)
-	if m.formulaSizesPending["git"] {
-		t.Fatal("a row the cursor left should not be measured")
-	}
-
-	m.table.SetCursor(0)
-	if cmd := m.startFormulaSize(row); cmd == nil || !m.formulaSizesPending["git"] {
-		t.Fatal("a selection that rests should start the lookup")
-	}
-	if m.startFormulaSize(row) != nil {
-		t.Fatal("a lookup already running should not start twice")
-	}
-}
-
 func TestNewDiscoverSearchCancelsTheOldOne(t *testing.T) {
 	m := newTestModel(fakeBrew(t, "exec sleep 30"))
 	m.page = discoverPage

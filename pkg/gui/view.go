@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
 	"slices"
@@ -72,6 +73,8 @@ const helpText = `Navigate
 
 The footer shows common actions; this help includes every action for the selection.
 Use y to confirm a command or Esc to cancel.
+The list shows Version (• pinned, ✓ installed in Discover), 30-day Installs and disk
+Size (N/A when it cannot be read). Narrow panes drop Installs, then Size, then Version.
 Commands run below Details. Type responses and press Enter to send them.
 While running, Ctrl+C interrupts (press it again to force a stop) and PgUp/PgDn or
 Home/End scroll the output.
@@ -112,6 +115,10 @@ func (m model) layout(footerRows int) layout {
 	if width >= 76 || (showList && height < 13) {
 		l.wide = true
 		l.left = max(22, width*45/100)
+		if width >= 76 {
+			// The list carries the most information, so it gets two thirds of a normal-width screen.
+			l.left = width * 2 / 3
+		}
 		l.right = width - l.left
 		l.listHeight = height
 	} else if showList {
@@ -134,25 +141,14 @@ func (m *model) resize(width, height int) {
 	m.width, m.height = width, height
 	layout := m.layout(len(m.footer()))
 	listWidth := layout.left - 4
-	first := "Package"
-	second := "Type"
-	switch m.page {
-	case servicesPage:
-		first, second = "Service", "Status"
-	case tapsPage:
-		first, second = "Tap", ""
-	case maintenancePage:
-		first, second = "Command", ""
-	}
-	var columns []table.Column
-	if second == "" || listWidth < 24 {
-		columns = []table.Column{{Title: first, Width: listWidth}}
-	} else {
-		secondWidth := 10
-		columns = []table.Column{{Title: first, Width: listWidth - secondWidth}, {Title: " " + second, Width: secondWidth}}
-	}
-	m.table.SetColumns(columns)
 	m.table.SetWidth(listWidth)
+	columns := m.listColumns()
+	tableColumns := make([]table.Column, len(columns))
+	for i, column := range columns {
+		tableColumns[i] = table.Column{Title: column.title, Width: column.width}
+	}
+	m.table.SetColumns(tableColumns)
+	m.table.SetRows(m.tableRows())
 	m.table.SetHeight(max(2, layout.listHeight-2))
 	m.table.SetCursor(m.table.Cursor())
 	m.keepSelectionVisible()
@@ -185,21 +181,117 @@ func (m *model) resize(width, height int) {
 	}
 }
 
-func (m model) tableRow(row commands.Entry) table.Row {
+type columnKind int
+
+const (
+	nameColumn columnKind = iota
+	statusColumn
+	versionColumn
+	installsColumn
+	sizeColumn
+)
+
+type listColumn struct {
+	kind  columnKind
+	title string
+	width int
+}
+
+// minNameWidth is the room the name keeps before an optional column is dropped.
+const minNameWidth = 16
+
+// listColumns depends only on the page and the list width, so rows built from it always match the header.
+func (m model) listColumns() []listColumn {
+	width := m.table.Width()
+	title := "  Package"
 	switch m.page {
 	case servicesPage:
-		return table.Row{row.Name, " " + row.Status}
-	case tapsPage, maintenancePage:
-		return table.Row{row.Name}
-	default:
-		kind := row.Kind
-		if row.Pinned {
-			kind += " •"
-		} else if m.page == discoverPage && row.Installed {
-			kind += " ✓"
+		if width >= 24 {
+			return []listColumn{{nameColumn, "  Service", width - 10}, {statusColumn, " Status", 10}}
 		}
-		return table.Row{row.Name, " " + kind}
+		title = "  Service"
+	case tapsPage:
+		title = "  Tap"
+	case maintenancePage:
+		title = "  Command"
+	default:
+		// Kept in priority order (Version, Size, Installs); a narrow pane drops the last ones first.
+		optional := []listColumn{{versionColumn, " Version", 12}, {sizeColumn, " Size", 11}, {installsColumn, " Installs", 9}}
+		kept := map[columnKind]listColumn{}
+		used := 0
+		for _, column := range optional {
+			if width-used-column.width >= minNameWidth {
+				kept[column.kind] = column
+				used += column.width
+			}
+		}
+		columns := []listColumn{{nameColumn, title, width - used}}
+		for _, kind := range []columnKind{versionColumn, installsColumn, sizeColumn} {
+			if column, ok := kept[kind]; ok {
+				columns = append(columns, column)
+			}
+		}
+		return columns
 	}
+	return []listColumn{{nameColumn, title, width}}
+}
+
+func (m model) tableRows() []table.Row {
+	columns := m.listColumns()
+	rows := make([]table.Row, len(m.visible))
+	for i, row := range m.visible {
+		cells := make(table.Row, len(columns))
+		for j, column := range columns {
+			cells[j] = m.cell(column.kind, row)
+		}
+		rows[i] = cells
+	}
+	return rows
+}
+
+// Nerd Font glyphs: package, desktop, gear, repository, wrench.
+func listIcon(row commands.Entry) string {
+	switch row.Kind {
+	case commands.Formula:
+		return "\uf487"
+	case commands.Cask:
+		return "\uf108"
+	case "Service":
+		return "\uf013"
+	case "Tap":
+		return "\uf401"
+	}
+	return "\uf0ad"
+}
+
+func (m model) cell(kind columnKind, row commands.Entry) string {
+	switch kind {
+	case nameColumn:
+		return listIcon(row) + " " + row.Name
+	case statusColumn:
+		return " " + row.Status
+	case versionColumn:
+		version := cmp.Or(row.Version, row.Latest, "-")
+		switch {
+		case row.Pinned:
+			version = "• " + version
+		case m.page == discoverPage && row.Installed:
+			version = "✓ " + version
+		}
+		return " " + version
+	case installsColumn:
+		if count, ok := m.installCounts[row.Kind+"/"+row.Name]; ok {
+			return " " + commands.FormatInstallCount(count)
+		}
+		return " -"
+	}
+	// The size of a package that is not installed cannot be measured.
+	if kb, ok := m.sizes[row.Kind+"/"+row.Name[strings.LastIndex(row.Name, "/")+1:]]; ok && row.Installed {
+		return " " + commands.FormatSize(kb)
+	} else if m.sizesLoading && row.Installed {
+		return " …"
+	}
+	return " N/A"
 }
 
 func (m model) View() tea.View {
@@ -502,12 +594,6 @@ func (m model) summary(width int) (string, string) {
 			lines = append(lines, row.Details.InstallReason)
 		}
 		lines = append(lines, "D  "+installedDependentsLabel)
-	}
-	if count, ok := m.installCounts[row.Kind+"/"+row.Name]; ok {
-		lines = append(lines, commands.FormatInstallCount(count))
-	}
-	if size := m.formulaSizes[row.Name]; row.Kind == commands.Formula && row.Installed && size != "" {
-		lines = append(lines, "Installed size  "+size)
 	}
 	if row.Version != "" {
 		lines = append(lines, "Installed  "+row.Version)

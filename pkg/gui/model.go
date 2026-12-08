@@ -64,18 +64,10 @@ type installCountsLoaded struct {
 	counts commands.InstallCounts
 	err    error
 }
-type formulaSizeLoaded struct {
-	name, size string
-	generation uint64
+type installedSizesLoaded struct {
+	request uint64
+	sizes   map[string]uint64
 }
-
-// formulaSizeDue fires after the selection rests on a formula, so scrolling does not start a brew process per row.
-type formulaSizeDue struct {
-	name       string
-	generation uint64
-}
-
-const formulaSizeDelay = 250 * time.Millisecond
 
 type discoverSearchDue struct{ request uint64 }
 
@@ -121,10 +113,10 @@ type model struct {
 	pages                 [pageCount]pageState
 	discoverCache         []discoverResult
 	installCounts         commands.InstallCounts
-	formulaSizes          map[string]string
-	formulaSizesPending   map[string]bool
-	formulaSizeGeneration uint64
-	sizeDue               string
+	sizes                 map[string]uint64
+	sizesLoading          bool
+	sizesRequest          uint64
+	sizesCancel           context.CancelFunc
 	countsFailed          bool
 	searchCancel          context.CancelFunc
 	interrupted           bool
@@ -322,9 +314,6 @@ func (m model) installedInventoryReady() bool {
 func (m *model) refreshAfterCommand() tea.Cmd {
 	selected, _ := m.selected()
 	m.discoverCache = nil
-	m.formulaSizes = nil
-	m.formulaSizesPending = nil
-	m.formulaSizeGeneration++
 	m.cancelSearch()
 	for _, p := range []page{installedPage, outdatedPage, discoverPage, servicesPage, tapsPage} {
 		m.sequence++
@@ -384,7 +373,6 @@ func (m *model) syncTable(keepSelection bool) {
 			return 0
 		})
 	}
-	var rows []table.Row
 	m.visible = m.visible[:0]
 	cursor := 0
 	filter := strings.ToLower(state.filter)
@@ -411,12 +399,11 @@ func (m *model) syncTable(keepSelection bool) {
 			matches = matches || lookupName == current.InventoryName || lookupName == current.Name
 		}
 		if keepSelection && selected && matches {
-			cursor = len(rows)
+			cursor = len(m.visible)
 		}
 		m.visible = append(m.visible, row)
-		rows = append(rows, m.tableRow(row))
 	}
-	m.table.SetRows(rows)
+	m.table.SetRows(m.tableRows())
 	m.table.SetCursor(cursor)
 	m.keepSelectionVisible()
 }
@@ -529,18 +516,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
-	case formulaSizeLoaded:
-		if msg.generation != m.formulaSizeGeneration {
-			break
-		}
-		delete(m.formulaSizesPending, msg.name)
-		if m.formulaSizes == nil {
-			m.formulaSizes = make(map[string]string)
-		}
-		m.formulaSizes[msg.name] = msg.size
-		if m.focusedDetails() {
-			_, body := m.summary(m.output.Width())
-			m.output.SetContent(body)
+	case installedSizesLoaded:
+		if msg.request == m.sizesRequest {
+			m.sizes, m.sizesLoading = msg.sizes, false
+			m.table.SetRows(m.tableRows())
 		}
 	case installCountsLoaded:
 		m.boot.complete(bootAnalytics, msg.err)
@@ -554,13 +533,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.page == discoverPage {
 			m.syncTable(true)
-		}
-	case formulaSizeDue:
-		if row, selected := m.selected(); selected && msg.generation == m.formulaSizeGeneration && row.Name == msg.name {
-			cmd = m.startFormulaSize(row)
-		}
-		if m.sizeDue == msg.name {
-			m.sizeDue = ""
+		} else {
+			m.table.SetRows(m.tableRows())
 		}
 	case discoverSearchDue:
 		if m.pages[discoverPage].request == msg.request {
@@ -571,6 +545,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if state.request == msg.request {
 			if msg.page == installedPage {
 				m.boot.complete(bootInstalled, msg.err)
+				if msg.err == nil {
+					cmd = m.loadSizes()
+				}
 			}
 			if msg.page == discoverPage && msg.err == nil {
 				m.forgetDiscoverResult(state.query)
@@ -696,40 +673,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.output.GotoTop()
 		}
 	}
-	cmd = tea.Batch(cmd, m.boot.advance(), m.loadSelectedDetails(row, selected), m.loadFormulaSize(row, selected))
+	cmd = tea.Batch(cmd, m.boot.advance(), m.loadSelectedDetails(row, selected))
 	return m, cmd
 }
 
-func (m *model) loadFormulaSize(row commands.Entry, selected bool) tea.Cmd {
-	if !selected || !m.needsFormulaSize(row) || m.sizeDue == row.Name {
-		return nil
+// loadSizes measures every installed package in one background pass; a newer pass replaces an older one.
+func (m *model) loadSizes() tea.Cmd {
+	if m.sizesCancel != nil {
+		m.sizesCancel()
 	}
-	m.sizeDue = row.Name
-	name, generation := row.Name, m.formulaSizeGeneration
-	return tea.Tick(formulaSizeDelay, func(time.Time) tea.Msg { return formulaSizeDue{name, generation} })
-}
-
-func (m model) needsFormulaSize(row commands.Entry) bool {
-	if !row.Installed || row.Kind != commands.Formula {
-		return false
-	}
-	_, known := m.formulaSizes[row.Name]
-	return !known && !m.formulaSizesPending[row.Name]
-}
-
-func (m *model) startFormulaSize(row commands.Entry) tea.Cmd {
-	if !m.needsFormulaSize(row) {
-		return nil
-	}
-	if m.formulaSizes == nil {
-		m.formulaSizes = make(map[string]string)
-		m.formulaSizesPending = make(map[string]bool)
-	}
-	m.formulaSizesPending[row.Name] = true
-	brew, name, generation := m.brew, row.Name, m.formulaSizeGeneration
+	var ctx context.Context
+	ctx, m.sizesCancel = context.WithCancel(context.Background())
+	m.sizesRequest++
+	m.sizesLoading = true
+	request, brew := m.sizesRequest, m.brew
 	return func() tea.Msg {
-		size, _ := commands.InstalledFormulaSize(brew, name)
-		return formulaSizeLoaded{name, size, generation}
+		sizes, _ := commands.InstalledSizes(ctx, brew)
+		return installedSizesLoaded{request, sizes}
 	}
 }
 

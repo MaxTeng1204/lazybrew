@@ -237,8 +237,7 @@ func TestDiscoverRanksByInstallCount(t *testing.T) {
 		t.Fatalf("unexpected popularity order: %+v", m.visible)
 	}
 	m.table.SetCursor(0)
-	_, details := m.summary(100)
-	if !strings.Contains(details, "10 installs (30 days)") {
-		t.Fatal("package details should show the matching count")
+	if got := m.cell(installsColumn, m.visible[0]); got != " 10" {
+		t.Fatalf("the Installs column should show the matching count, got %q", got)
 	}
 }

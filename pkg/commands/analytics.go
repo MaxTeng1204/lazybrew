@@ -79,10 +79,14 @@ func fetchInstallCounts(ctx context.Context, client *http.Client, url, kind stri
 	return counts, nil
 }
 
+// FormatInstallCount abbreviates a 30-day install count for a narrow column.
 func FormatInstallCount(count uint64) string {
-	s := strconv.FormatUint(count, 10)
-	for i := len(s) - 3; i > 0; i -= 3 {
-		s = s[:i] + "," + s[i:]
+	switch {
+	case count >= 999_950:
+		return fmt.Sprintf("%.1fM", float64(count)/1e6)
+	case count >= 1000:
+		return fmt.Sprintf("%.1fk", float64(count)/1e3)
+	default:
+		return strconv.FormatUint(count, 10)
 	}
-	return fmt.Sprintf("%s installs (30 days)", s)
 }
