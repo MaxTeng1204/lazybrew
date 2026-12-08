@@ -907,6 +907,18 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			if m.focusedDetails() {
 				m.focusCommandLog()
 			}
+		case "j", "k":
+			// Outside the list, j and k move between the right-hand panes; the arrows still scroll.
+			switch {
+			case m.mode == helpMode:
+				var cmd tea.Cmd
+				*output, cmd = output.Update(msg)
+				return cmd
+			case key == "j" && m.focusedDetails():
+				m.focusCommandLog()
+			case key == "k" && m.commandFocused():
+				m.focusDetails()
+			}
 		case "?":
 			if m.mode == helpMode {
 				m.mode = browseMode

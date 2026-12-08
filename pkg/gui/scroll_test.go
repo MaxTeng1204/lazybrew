@@ -88,3 +88,43 @@ func TestScrollbarFollowsCommandLog(t *testing.T) {
 		t.Fatal("a long command log should draw a thumb")
 	}
 }
+
+func TestJAndKSwitchPanesOutsideTheList(t *testing.T) {
+	m := installedModel(t, 120, 30)
+	m.logTitle = "Update"
+	m.logView.SetContent(strings.Repeat("line\n", 100))
+
+	m = press(m, "l")
+	m = press(m, "j")
+	if !m.commandFocused() {
+		t.Fatal("j from Details should focus the command log")
+	}
+	if m.logView.YOffset() != 0 {
+		t.Fatal("j should switch panes, not scroll")
+	}
+	m = press(m, "k")
+	if !m.focusedDetails() {
+		t.Fatal("k from the command log should focus Details")
+	}
+	m = press(m, "k")
+	if !m.focusedDetails() {
+		t.Fatal("k from Details has no pane above and should stay put")
+	}
+	m = press(m, "j", "down")
+	if !m.commandFocused() || m.logView.YOffset() == 0 {
+		t.Fatal("the arrow keys should still scroll the focused pane")
+	}
+	m = press(m, "esc")
+	row, _ := m.selected()
+	m = press(m, "j")
+	if next, _ := m.selected(); m.mode != browseMode || next.Name == row.Name {
+		t.Fatal("j in the list should still move the selection")
+	}
+}
+
+func TestJAndKStillScrollTheHelp(t *testing.T) {
+	m := press(installedModel(t, 120, 30), "?", "j")
+	if m.mode != helpMode || m.output.YOffset() == 0 {
+		t.Fatalf("j should scroll the help popup: mode %v offset %d", m.mode, m.output.YOffset())
+	}
+}
