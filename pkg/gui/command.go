@@ -30,6 +30,9 @@ type commandOutput string
 
 const commandLogLimit = 256 * 1024
 
+// forceStopDelay is how long a cancelled command may ignore SIGINT before it is killed.
+var forceStopDelay = 3 * time.Second
+
 type commandInputError struct{ err error }
 
 func startCommand(ctx context.Context, input <-chan string, brew string, args []string, width, height int) tea.Cmd {
@@ -41,6 +44,7 @@ func startCommand(ctx context.Context, input <-chan string, brew string, args []
 			<-ready
 			return session.interrupt()
 		}
+		cmd.WaitDelay = forceStopDelay
 		cmd.Env = append(cmd.Environ(), "TERM=dumb", "HOMEBREW_NO_COLOR=1")
 		terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(max(1, width)), Rows: uint16(max(1, height))})
 		if err != nil {

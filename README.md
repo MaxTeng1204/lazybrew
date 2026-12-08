@@ -47,7 +47,8 @@ in its border. On an installed formula, **d** shows its dependency tree and
 **D** shows its installed dependents. Press **Ctrl+O** to focus and scroll
 Details, then **Esc** to return. You can also click between Details and the
 completed Command log. If a running command is hidden after resizing,
-**Ctrl+C** can still interrupt it.
+**Ctrl+C** can still interrupt it. Press **Ctrl+C** a second time to force-stop
+a command that ignores the interrupt.
 
 Use only trusted Brewfiles in Maintenance. Homebrew executes them as Ruby.
 
@@ -57,4 +58,4 @@ Run `go test -race ./...` and `go vet ./...`. See [AGENTS.md](AGENTS.md) for rep
 conventions and macOS build commands.
 The demo uses sample Homebrew data. See the [recording script](docs/demo/record.py) to replay it.
 
-Discover ranks packages by Homebrew’s 30-day installation counts when analytics are available. Installed formula details show disk usage for all installed versions.
+Discover ranks packages by Homebrew’s 30-day installation counts when analytics are available. If the download fails, the startup step shows **Failed** and **Ctrl+R** on Discover retries it. Installed formula details show disk usage for all installed versions.

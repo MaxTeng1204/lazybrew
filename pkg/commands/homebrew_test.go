@@ -1,10 +1,14 @@
 package commands
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func fakeBrew(t *testing.T, body string) string {
@@ -28,11 +32,11 @@ case "$*" in
   *) exit 2;;
 esac
 `)
-	rows, err := SearchEntries(brew, "acme/tools/editor")
+	rows, err := SearchEntries(context.Background(), brew, "acme/tools/editor")
 	if err != nil || len(rows) != 1 || rows[0].Name != "acme/tools/editor" || rows[0].Kind != Formula {
 		t.Fatalf("catalog result was ambiguous: %+v, %v", rows, err)
 	}
-	rows, err = SearchEntries(brew, "--help")
+	rows, err = SearchEntries(context.Background(), brew, "--help")
 	if err == nil || !strings.Contains(err.Error(), "network failure") || len(rows) != 1 {
 		t.Fatalf("catalog should retain partial results and report a failure: %+v, %v", rows, err)
 	}
@@ -41,11 +45,11 @@ esac
 func TestPackageDetailsAvailabilityIsLocal(t *testing.T) {
 	brew := fakeBrew(t, `printf '%s\n' '{"formulae":[{"desc":"A tool","unavailable":true}]}'`)
 	row := Entry{Name: "git", Kind: Formula}
-	details, _ := ReadPackageDetails(brew, row)
+	details, _ := ReadPackageDetailsContext(context.Background(), brew, row)
 	if details.Unavailable || details.Desc != "A tool" {
 		t.Fatalf("Homebrew metadata must not override local availability: %+v", details)
 	}
-	details, _ = ReadPackageDetails("/missing/brew", row)
+	details, _ = ReadPackageDetailsContext(context.Background(), "/missing/brew", row)
 	if !details.Unavailable {
 		t.Fatal("a failed read should mark package metadata unavailable")
 	}
@@ -150,5 +154,87 @@ func TestPlainOutputNormalizesAndStripsControlSequences(t *testing.T) {
 	input := "🍺\tready\r\n\x1b[32mgreen\x1b[0m\rnext\x1b]0;title\x07\x00"
 	if got := PlainOutput(input); got != "🍺 ready\ngreen\nnext" {
 		t.Fatalf("plain output = %q", got)
+	}
+}
+
+func TestSearchEntriesStopsWhenCancelled(t *testing.T) {
+	brew := fakeBrew(t, "exec sleep 30")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { _, err := SearchEntries(ctx, brew, "ripgrep"); done <- err }()
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a cancelled search should report the cancellation")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a cancelled search kept running")
+	}
+}
+
+func TestOutdatedEntries(t *testing.T) {
+	brew := fakeBrew(t, `printf '%s\n' '{"formulae":[{"name":"git","installed_versions":["2.54","2.53"],"current_version":"2.55","pinned":true},{"name":"bad name","current_version":"1"}],"casks":[{"name":"acme/tools/editor","installed_versions":["1.0"],"current_version":"2.0"}]}'`)
+	rows, err := OutdatedEntries(brew)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("outdated rows: %+v, %v", rows, err)
+	}
+	if git := rows[0]; git.Name != "git" || git.Kind != Formula || git.Version != "2.54, 2.53" || git.Latest != "2.55" || !git.Pinned || !git.Installed {
+		t.Fatalf("formula row: %+v", git)
+	}
+	if editor := rows[1]; editor.Name != "acme/tools/editor" || editor.Kind != Cask || editor.Latest != "2.0" {
+		t.Fatalf("cask row: %+v", editor)
+	}
+}
+
+func TestServiceEntries(t *testing.T) {
+	brew := fakeBrew(t, `printf '%s\n' '[{"name":"postgresql@16","status":"started","user":"me","file":"/p.plist","exit_code":0},{"name":"redis","status":"error","exit_code":78},{"name":"../x","status":"none"}]'`)
+	rows, err := ServiceEntries(brew)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("service rows: %+v, %v", rows, err)
+	}
+	if rows[0].Name != "postgresql@16" || rows[0].Status != "started" || rows[0].Description != "User  me\nFile  /p.plist" {
+		t.Fatalf("started service: %+v", rows[0])
+	}
+	if rows[1].Description != "Last exit code  78" {
+		t.Fatalf("failed service should report its exit code: %+v", rows[1])
+	}
+}
+
+func TestTapEntries(t *testing.T) {
+	brew := fakeBrew(t, `printf '%s\n' 'homebrew/core' '  acme/tools  ' 'not a tap' ''`)
+	rows, err := TapEntries(brew)
+	if err != nil || len(rows) != 2 || rows[0].Name != "homebrew/core" || rows[1].Name != "acme/tools" || rows[1].Kind != "Tap" {
+		t.Fatalf("tap rows: %+v, %v", rows, err)
+	}
+}
+
+func TestReadBrewCapsStderr(t *testing.T) {
+	brew := fakeBrew(t, `head -c 3000000 /dev/zero | tr '\0' x >&2; printf ok`)
+	out, stderr, err := readBrew(context.Background(), brew)
+	if err != nil || out != "ok" {
+		t.Fatalf("a noisy stderr must not fail the read: %q, %v", out, err)
+	}
+	if len(stderr) != stderrLimit {
+		t.Fatalf("stderr kept %d bytes, want %d", len(stderr), stderrLimit)
+	}
+}
+
+func TestReadInstallCounts(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/install/30d.json":
+			w.Write([]byte(`{"items":[{"formula":"git","count":"1,234"},{"formula":"bad name","count":"5"},{"formula":"wget","count":"x"}]}`))
+		case "/cask-install/30d.json":
+			http.Error(w, "down", http.StatusBadGateway)
+		}
+	}))
+	defer server.Close()
+	counts, err := readInstallCounts(context.Background(), server.URL+"/")
+	if err == nil || !strings.Contains(err.Error(), "502") {
+		t.Fatalf("a failed source should be reported: %v", err)
+	}
+	if len(counts) != 1 || counts["Formula/git"] != 1234 {
+		t.Fatalf("counts from the healthy source should survive: %v", counts)
 	}
 }

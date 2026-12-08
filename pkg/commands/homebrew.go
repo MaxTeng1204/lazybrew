@@ -121,16 +121,29 @@ func ShowCommand(args []string) string {
 	return strings.Join(words, " ")
 }
 
+const stderrLimit = 1 << 20
+
+// cappedBuffer keeps the first stderrLimit bytes and drops the rest without failing the writer.
+// It must not embed bytes.Buffer: io.Copy would use the promoted ReadFrom and skip the cap.
+type cappedBuffer struct{ buf bytes.Buffer }
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	if room := stderrLimit - b.buf.Len(); room > 0 {
+		b.buf.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
+}
+
 func readBrew(parent context.Context, path string, args ...string) (string, string, error) {
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Env = append(cmd.Environ(), "HOMEBREW_NO_COLOR=1", "HOMEBREW_NO_AUTO_UPDATE=1")
-	var stderr bytes.Buffer
+	var stderr cappedBuffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.Output()
-	output, warnings := strings.TrimSpace(PlainOutput(string(stdout))), strings.TrimSpace(PlainOutput(stderr.String()))
+	output, warnings := strings.TrimSpace(PlainOutput(string(stdout))), strings.TrimSpace(PlainOutput(stderr.buf.String()))
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
@@ -201,10 +214,6 @@ func formulaVersion(stable string, revision int) string {
 		return stable + "_" + strconv.Itoa(revision)
 	}
 	return stable
-}
-
-func ReadPackageDetails(path string, row Entry) (*PackageDetails, string) {
-	return ReadPackageDetailsContext(context.Background(), path, row)
 }
 
 func ReadPackageDetailsContext(ctx context.Context, path string, row Entry) (*PackageDetails, string) {
@@ -290,7 +299,7 @@ func TapEntries(path string) ([]Entry, error) {
 	return rows, nil
 }
 
-func SearchEntries(path, query string) ([]Entry, error) {
+func SearchEntries(ctx context.Context, path, query string) ([]Entry, error) {
 	if query == "" {
 		query = "/.*/"
 	}
@@ -307,7 +316,7 @@ func SearchEntries(path, query string) ([]Entry, error) {
 	var group sync.WaitGroup
 	for i, kind := range []string{Formula, Cask} {
 		group.Go(func() {
-			output, stderr, err := readBrew(context.Background(), path, "search", "--"+strings.ToLower(kind), "--", query)
+			output, stderr, err := readBrew(ctx, path, "search", "--"+strings.ToLower(kind), "--", query)
 			if err != nil {
 				if !strings.Contains("\n"+stderr, "\nError: No formulae or casks found for ") {
 					errs[i] = errors.Join(err, stderrError(stderr))
