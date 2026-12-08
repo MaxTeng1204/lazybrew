@@ -47,7 +47,7 @@ Panes with more content than fits show a scrollbar on their right edge.
 ## What you see
 
 - **List:** an icon, **Updated** (Installed and Outdated only), **Version**,
-  **Installs** (Homebrew’s 30-day counts) and **Size**. Anything that can’t be
+  **Installs (30d)** (Homebrew’s installs over the last 30 days) and **Size**. Anything that can’t be
   measured reads **N/A**. Narrow panes drop Installs, Size, Updated, then Version.
 - **Details:** the description first, then labelled fields. Until you run a
   command, the Command log shows how many formulae and casks are installed and
