@@ -2,6 +2,7 @@ package gui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -93,30 +94,16 @@ func (m *model) bootKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// Each letter is five cells wide on five rows.
-var logoGlyphs = map[rune][5]string{
-	'L': {"█    ", "█    ", "█    ", "█    ", "█████"},
-	'A': {" ███ ", "█   █", "█████", "█   █", "█   █"},
-	'Z': {"█████", "   █ ", "  █  ", " █   ", "█████"},
-	'Y': {"█   █", " █ █ ", "  █  ", "  █  ", "  █  "},
-	'B': {"████ ", "█   █", "████ ", "█   █", "████ "},
-	'R': {"████ ", "█   █", "████ ", "█  █ ", "█   █"},
-	'E': {"█████", "█    ", "████ ", "█    ", "█████"},
-	'W': {"█   █", "█   █", "█ █ █", "██ ██", "█   █"},
+// bootArt is the startup logo; every row is padded to the same width.
+var bootArt = []string{
+	`    __    ___ _______  ______  ____  _______       __`,
+	`   / /   /   /__  /\ \/ / __ )/ __ \/ ____/ |     / /`,
+	`  / /   / /| | / /  \  / __  / /_/ / __/  | | /| / / `,
+	` / /___/ ___ |/ /__ / / /_/ / _, _/ /___  | |/ |/ /  `,
+	`/_____/_/  |_/____//_/_____/_/ |_/_____/  |__/|__/   `,
 }
 
-func bootLogo() []string {
-	var rows [5]string
-	for i, letter := range "LAZYBREW" {
-		for row := range rows {
-			if i > 0 {
-				rows[row] += " "
-			}
-			rows[row] += logoGlyphs[letter][row]
-		}
-	}
-	return rows[:]
-}
+func bootLogo() []string { return slices.Clone(bootArt) }
 
 func (m model) bootView() string {
 	logo := m.theme.highlight()
