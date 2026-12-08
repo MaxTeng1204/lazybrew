@@ -72,6 +72,12 @@ package. The icons are [Nerd Font](https://www.nerdfonts.com/) glyphs, so use a
 Nerd Font in your terminal. Size is the disk usage of all installed versions of
 a formula, and of a cask’s app; it reads **N/A** for packages that are not
 installed or cannot be measured. On narrow panes the list drops Installs, then
-Size, then Version to keep names readable. Discover ranks packages by install
-count when analytics are available. If the download fails, the startup step
-shows **Failed** and **Ctrl+R** on Discover retries it.
+Size, then Version to keep names readable. If the analytics
+download fails, the startup step shows **Failed** and **Ctrl+R** on Discover
+retries it.
+
+Discover opens on the 200 most installed formulae and 200 most installed casks,
+ranked by installs, without running a Homebrew search. Descriptions fill in a
+moment later and Linux-only formulae drop out. Type to search the whole catalog.
+Without analytics, Discover lists the whole catalog instead, which takes a few
+seconds.

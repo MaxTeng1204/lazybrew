@@ -40,6 +40,8 @@ type pageState struct {
 	filter, query    string
 	request          uint64
 	loaded, loading  bool
+	// popular marks the analytics-based start list; waiting means Discover is parked until analytics arrive.
+	popular, waiting bool
 	err              error
 }
 
@@ -56,9 +58,20 @@ const (
 
 const discoverCacheLimit = 8
 
+// popularPerKind is how many formulae and casks the empty Discover search lists.
+const popularPerKind = 200
+
 type discoverResult struct {
-	query string
-	rows  []commands.Entry
+	query   string
+	rows    []commands.Entry
+	popular bool
+}
+
+// popularEnriched carries the descriptions fetched for the popular list.
+type popularEnriched struct {
+	request uint64
+	rows    []commands.Entry
+	err     error
 }
 
 type installCountsLoaded struct {
@@ -76,6 +89,7 @@ type pageLoaded struct {
 	page    page
 	request uint64
 	rows    []commands.Entry
+	popular bool
 	err     error
 }
 
@@ -119,6 +133,7 @@ type model struct {
 	sizesRequest          uint64
 	sizesCancel           context.CancelFunc
 	countsFailed          bool
+	countsLoaded          bool
 	searchCancel          context.CancelFunc
 	interrupted           bool
 	visible               []commands.Entry
@@ -239,15 +254,42 @@ func (m *model) load(p page) tea.Cmd {
 		return nil
 	}
 	m.sequence++
-	state.request, state.loading = m.sequence, true
+	state.request, state.loading, state.waiting, state.popular = m.sequence, true, false, false
 	ctx := context.Background()
 	if p == discoverPage {
 		m.cancelSearch()
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithCancel(ctx)
 		m.searchCancel = cancel
+		if state.query == "" {
+			switch {
+			case len(m.installCounts) > 0:
+				// An empty search starts from the most installed packages instead of listing the whole catalog.
+				counts, request := m.installCounts, state.request
+				return func() tea.Msg {
+					return pageLoaded{page: p, request: request, rows: commands.PopularEntries(counts, popularPerKind), popular: true}
+				}
+			case !m.countsLoaded:
+				// The analytics download is still running; installCountsLoaded resumes this load.
+				state.waiting = true
+				return nil
+			}
+		}
 	}
 	return readPage(ctx, m.brew, p, state.request, state.query)
+}
+
+// enrichPopular fetches descriptions for the popular list in the background.
+func (m *model) enrichPopular() tea.Cmd {
+	state := &m.pages[discoverPage]
+	rows, request, brew := slices.Clone(state.rows), state.request, m.brew
+	m.cancelSearch()
+	ctx, cancel := context.WithCancel(context.Background())
+	m.searchCancel = cancel
+	return func() tea.Msg {
+		enriched, err := commands.EnrichEntries(ctx, brew, rows)
+		return popularEnriched{request, enriched, err}
+	}
 }
 
 // cancelSearch stops the in-flight catalog search once a newer request replaces it.
@@ -264,7 +306,7 @@ func (m *model) searchDiscover() tea.Cmd {
 		if result.query == state.query {
 			m.cancelSearch()
 			m.sequence++
-			state.request, state.loaded, state.loading = m.sequence, true, false
+			state.request, state.loaded, state.loading, state.waiting, state.popular = m.sequence, true, false, false, result.popular
 			// Loading package details edits the displayed rows in place.
 			state.rows = slices.Clone(result.rows)
 			m.syncTable(false)
@@ -295,7 +337,15 @@ func (m *model) switchPage(p page) tea.Cmd {
 
 func (m *model) refresh() tea.Cmd {
 	if m.page == discoverPage {
-		m.forgetDiscoverResult(m.pages[discoverPage].query)
+		state := &m.pages[discoverPage]
+		m.forgetDiscoverResult(state.query)
+		if state.query == "" {
+			// The start list comes from the analytics, so reloading it means downloading them again.
+			m.cancelSearch()
+			m.sequence++
+			state.request, state.loading, state.waiting = m.sequence, true, true
+			return loadInstallCounts
+		}
 		if m.countsFailed {
 			// Ctrl+R is also the retry for a failed analytics download.
 			return tea.Batch(m.load(discoverPage), loadInstallCounts)
@@ -364,10 +414,6 @@ func (m *model) syncTable(keepSelection bool) {
 		}
 	}
 	catalog := state.rows
-	type listItem struct {
-		row      commands.Entry
-		selected bool
-	}
 	var items []listItem
 	filter := strings.ToLower(state.filter)
 	for _, row := range catalog {
@@ -384,20 +430,21 @@ func (m *model) syncTable(keepSelection bool) {
 				row.Name, row.Description, row.Details = match.Name, match.Description, match.Details
 			}
 		}
-		fields := strings.Join([]string{row.Name, row.Kind, row.Version, row.Latest, row.Status, row.Description}, " ")
-		if !strings.Contains(strings.ToLower(fields), filter) {
-			continue
+		if filter != "" {
+			fields := strings.Join([]string{row.Name, row.Kind, row.Version, row.Latest, row.Status, row.Description}, " ")
+			if !strings.Contains(strings.ToLower(fields), filter) {
+				continue
+			}
 		}
 		matches := sameEntry(current, row)
 		if m.page == outdatedPage && row.Kind == current.Kind && row.Kind == commands.Cask {
 			matches = matches || lookupName == current.InventoryName || lookupName == current.Name
 		}
-		items = append(items, listItem{row, keepSelection && selected && matches})
+		items = append(items, listItem{row: row, selected: keepSelection && selected && matches})
 	}
 	// readPage already orders rows by name, which is the default sort.
 	if spec := m.sorts[m.page]; m.sortable() && spec != (sortSpec{}) {
-		compare := m.compareRows(spec)
-		slices.SortStableFunc(items, func(a, b listItem) int { return compare(a.row, b.row) })
+		m.sortList(items, spec)
 	}
 	m.visible = m.visible[:0]
 	cursor := 0
@@ -407,7 +454,8 @@ func (m *model) syncTable(keepSelection bool) {
 			cursor = i
 		}
 	}
-	m.table.SetRows(m.tableRows())
+	// Cells are built for the visible window when rendering; the table only needs the row count.
+	m.table.SetRows(make([]table.Row, len(m.visible)))
 	m.table.SetCursor(cursor)
 	m.keepSelectionVisible()
 }
@@ -527,9 +575,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case installCountsLoaded:
 		m.boot.complete(bootAnalytics, msg.err)
-		m.countsFailed = msg.err != nil
+		m.countsFailed, m.countsLoaded = msg.err != nil, true
 		if len(msg.counts) > 0 || m.installCounts == nil {
 			m.installCounts = msg.counts
+		}
+		if state := &m.pages[discoverPage]; state.waiting {
+			state.waiting = false
+			if state.query == "" {
+				cmd = m.load(discoverPage)
+			}
 		}
 		if m.focusedDetails() {
 			_, body := m.summary(m.output.Width())
@@ -549,15 +603,33 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					cmd = m.loadSizes()
 				}
 			}
-			if msg.page == discoverPage && msg.err == nil {
+			if msg.page == discoverPage && msg.err == nil && !msg.popular {
 				m.forgetDiscoverResult(state.query)
 				if len(m.discoverCache) == discoverCacheLimit {
 					m.discoverCache = slices.Delete(m.discoverCache, 0, 1)
 				}
-				m.discoverCache = append(m.discoverCache, discoverResult{state.query, slices.Clone(msg.rows)})
+				m.discoverCache = append(m.discoverCache, discoverResult{state.query, slices.Clone(msg.rows), false})
 			}
-			state.rows, state.err, state.loaded, state.loading = msg.rows, msg.err, true, false
+			state.rows, state.err, state.loaded, state.loading, state.popular = msg.rows, msg.err, true, false, msg.popular
+			if msg.popular && msg.err == nil {
+				// Keep the list in its loading state until the descriptions arrive, so no per-row lookups start.
+				state.loading = true
+				cmd = m.enrichPopular()
+			}
 			if m.page == msg.page || (msg.page == installedPage && (m.page == discoverPage || m.page == outdatedPage)) {
+				m.syncTable(true)
+			}
+		}
+	case popularEnriched:
+		if state := &m.pages[discoverPage]; msg.request == state.request {
+			state.loading = false
+			if msg.err == nil {
+				state.rows = msg.rows
+				m.forgetDiscoverResult("")
+				if len(m.discoverCache) == discoverCacheLimit {
+					m.discoverCache = slices.Delete(m.discoverCache, 0, 1)
+				}
+				m.discoverCache = append(m.discoverCache, discoverResult{"", slices.Clone(msg.rows), true})
 				m.syncTable(true)
 			}
 		}
@@ -853,9 +925,10 @@ func (m *model) liveDiscoverSearch() tea.Cmd {
 	if state.query == query {
 		return nil
 	}
+	m.cancelSearch()
 	m.sequence++
 	state.query, state.request, state.loading, state.err = query, m.sequence, true, nil
-	state.rows = nil
+	state.rows, state.waiting, state.popular = nil, false, false
 	m.syncTable(false)
 	request := state.request
 	return tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg {

@@ -104,7 +104,7 @@ func TestUnitsLineUpWhateverTheDigits(t *testing.T) {
 		if ansi.StringWidth(header) != column.width || !strings.HasSuffix(header, strings.TrimSpace(header)) {
 			t.Errorf("header %q should fill its %d-wide column", header, column.width)
 		}
-		for _, row := range m.table.Rows() {
+		for _, row := range m.tableRows(m.visible) {
 			cell := row[j]
 			if ansi.StringWidth(cell) != column.width {
 				t.Errorf("%q is not as wide as its column (%d)", cell, column.width)
@@ -143,7 +143,7 @@ func TestNarrowListDropsColumnsBeforeTheName(t *testing.T) {
 		if columns[0].kind != nameColumn || total != m.table.Width() || (len(columns) > 1 && columns[0].width < minNameWidth) {
 			t.Errorf("width %d: columns %+v do not fit list width %d", width, columns, m.table.Width())
 		}
-		for _, row := range m.table.Rows() {
+		for _, row := range m.tableRows(m.visible) {
 			if len(row) != len(columns) {
 				t.Errorf("width %d: row has %d cells for %d columns", width, len(row), len(columns))
 			}
@@ -157,7 +157,7 @@ func TestNarrowListDropsColumnsBeforeTheName(t *testing.T) {
 func TestResizeRebuildsRowsForTheNewColumns(t *testing.T) {
 	m := installedModel(t, 160, 30)
 	m = updateModel(m, tea.WindowSizeMsg{Width: 60, Height: 30})
-	for _, row := range m.table.Rows() {
+	for _, row := range m.tableRows(m.visible) {
 		if len(row) != len(m.listColumns()) {
 			t.Fatalf("a resize left %d cells for %d columns", len(row), len(m.listColumns()))
 		}

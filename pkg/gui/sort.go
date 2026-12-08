@@ -3,6 +3,7 @@ package gui
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -103,8 +104,29 @@ func (m model) installedSize(row commands.Entry) (uint64, bool) {
 	return kb, ok && row.Installed
 }
 
-// compareRows orders two rows for the page's sort. Rows that tie keep their loaded order, which is by name.
-func (m model) compareRows(spec sortSpec) func(a, b commands.Entry) int {
+// listItem is a row on its way into the table, with the sort inputs looked up once instead of per comparison.
+type listItem struct {
+	row       commands.Entry
+	selected  bool
+	count     uint64
+	size      uint64
+	sizeKnown bool
+}
+
+func (m model) sortList(items []listItem, spec sortSpec) {
+	for i := range items {
+		switch spec.key {
+		case sortInstalls:
+			items[i].count = m.installCount(items[i].row)
+		case sortSize:
+			items[i].size, items[i].sizeKnown = m.installedSize(items[i].row)
+		}
+	}
+	slices.SortStableFunc(items, compareItems(spec))
+}
+
+// compareItems orders two rows for the page's sort. Rows that tie keep their loaded order, which is by name.
+func compareItems(spec sortSpec) func(a, b listItem) int {
 	flip := func(order int) int {
 		if spec.reverse {
 			return -order
@@ -117,25 +139,21 @@ func (m model) compareRows(spec sortSpec) func(a, b commands.Entry) int {
 		if spec.key == sortCasks {
 			first = commands.Cask
 		}
-		return func(a, b commands.Entry) int {
-			return cmp.Compare(btoi(a.Kind != first), btoi(b.Kind != first))
+		return func(a, b listItem) int {
+			return cmp.Compare(btoi(a.row.Kind != first), btoi(b.row.Kind != first))
 		}
 	case sortInstalls:
-		return func(a, b commands.Entry) int {
-			return flip(cmp.Compare(m.installCount(b), m.installCount(a)))
-		}
+		return func(a, b listItem) int { return flip(cmp.Compare(b.count, a.count)) }
 	case sortSize:
-		return func(a, b commands.Entry) int {
-			sizeA, knownA := m.installedSize(a)
-			sizeB, knownB := m.installedSize(b)
-			if knownA != knownB {
-				return btoi(!knownA) - btoi(!knownB) // Unknown sizes stay at the bottom either way.
+		return func(a, b listItem) int {
+			if a.sizeKnown != b.sizeKnown {
+				return btoi(!a.sizeKnown) - btoi(!b.sizeKnown) // Unknown sizes stay at the bottom either way.
 			}
-			return flip(cmp.Compare(sizeB, sizeA))
+			return flip(cmp.Compare(b.size, a.size))
 		}
 	}
-	return func(a, b commands.Entry) int {
-		return flip(cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Kind, b.Kind)))
+	return func(a, b listItem) int {
+		return flip(cmp.Or(strings.Compare(a.row.Name, b.row.Name), strings.Compare(a.row.Kind, b.row.Kind)))
 	}
 }
 

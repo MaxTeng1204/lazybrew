@@ -149,7 +149,6 @@ func (m *model) resize(width, height int) {
 		tableColumns[i] = table.Column{Title: column.align(column.title), Width: column.width}
 	}
 	m.table.SetColumns(tableColumns)
-	m.table.SetRows(m.tableRows())
 	m.table.SetHeight(max(2, layout.listHeight-2))
 	m.table.SetCursor(m.table.Cursor())
 	m.keepSelectionVisible()
@@ -246,10 +245,11 @@ func (c listColumn) align(text string) string {
 	return " " + strings.Repeat(" ", max(0, c.width-1-ansi.StringWidth(text))) + text
 }
 
-func (m model) tableRows() []table.Row {
+// tableRows builds the cells for the given rows under the current columns.
+func (m model) tableRows(visible []commands.Entry) []table.Row {
 	columns := m.listColumns()
-	rows := make([]table.Row, len(m.visible))
-	for i, row := range m.visible {
+	rows := make([]table.Row, len(visible))
+	for i, row := range visible {
 		cells := make(table.Row, len(columns))
 		for j, column := range columns {
 			cells[j] = column.align(m.cell(column.kind, row))
@@ -549,6 +549,9 @@ func (m model) panel(title, body string, width, height int, active bool) string 
 func (m model) listView() (string, string) {
 	state := m.pages[m.page]
 	title := fmt.Sprintf("%s · %d", pageNames[m.page], len(m.visible))
+	if state.popular && state.query == "" {
+		title += " popular"
+	}
 	if state.filter != "" {
 		title += " / " + state.filter
 	} else if m.page == discoverPage && state.query != "" {
@@ -558,7 +561,7 @@ func (m model) listView() (string, string) {
 	case len(m.visible) > 0:
 		view := m.table
 		end := min(len(m.visible), m.listOffset+m.table.Height())
-		view.SetRows(m.table.Rows()[m.listOffset:end])
+		view.SetRows(m.tableRows(m.visible[m.listOffset:end]))
 		view.SetCursor(m.table.Cursor() - m.listOffset)
 		return title, view.View()
 	case state.loading:

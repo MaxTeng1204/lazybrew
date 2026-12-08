@@ -84,6 +84,18 @@ advance the request ID before waiting for the debounce timer, clear the old
 rows, and sync the table. Enter and Tab return focus to the list, so old
 results must stop accepting package actions as soon as the query changes.
 
+An empty Discover search lists the most installed packages from the analytics
+(`commands.PopularEntries`) instead of running `brew search`, then enriches them
+with one `brew info` call per kind (`commands.EnrichEntries`). The first load
+keeps `loading` set until `popularEnriched` arrives, so per-row lookups stay
+off; the ignored-if-stale request ID applies to it too. Without analytics it
+falls back to the full catalog search, and `pageState.waiting` parks the load
+until `installCountsLoaded`.
+
+Table cells are built for the visible window in `listView`; `syncTable` only
+sets placeholder rows so the table knows the row count. Sort keys are looked up
+once per row in `sortList`, not per comparison.
+
 Discover cache hits can update rows synchronously. Keep the cache bounded and
 store only successful results. Clone row slices when filling or reading the
 cache because selected package details can update displayed rows. Ctrl+R

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -236,5 +237,63 @@ func TestReadInstallCounts(t *testing.T) {
 	}
 	if len(counts) != 1 || counts["Formula/git"] != 1234 {
 		t.Fatalf("counts from the healthy source should survive: %v", counts)
+	}
+}
+
+func TestPopularEntriesKeepsTheTopOfEachKindInNameOrder(t *testing.T) {
+	counts := InstallCounts{
+		"Formula/zlib": 900, "Formula/git": 500, "Formula/wget": 100, "Formula/tiny": 1,
+		"Cask/firefox": 50, "Cask/editor": 70, "Cask/rare": 2,
+	}
+	rows := PopularEntries(counts, 2)
+	var got []string
+	for _, row := range rows {
+		got = append(got, row.Kind+"/"+row.Name)
+	}
+	want := []string{"Cask/editor", "Cask/firefox", "Formula/git", "Formula/zlib"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("popular rows = %v, want %v", got, want)
+	}
+	if len(PopularEntries(nil, 5)) != 0 || len(PopularEntries(counts, 100)) != len(counts) {
+		t.Fatal("a short or empty ranking should not pad or fail")
+	}
+}
+
+func TestEnrichEntriesFillsDetailsAndDropsLinuxOnlyFormulae(t *testing.T) {
+	brew := fakeBrew(t, `
+case "$*" in
+  'info --json=v2 --formula -- git glibc')
+    printf '%s\n' '{"formulae":[{"name":"git","desc":"Version control","versions":{"stable":"2.55"},"revision":1,"license":"GPL-2.0-only"},{"name":"glibc","desc":"C library","requirements":[{"name":"linux"}]}]}';;
+  'info --json=v2 --cask -- editor')
+    printf '%s\n' '{"casks":[{"token":"editor","desc":"A text editor","version":"2.0,20"}]}';;
+  *) echo "unexpected: $*" >&2; exit 2;;
+esac
+`)
+	rows := []Entry{{Name: "editor", Kind: Cask}, {Name: "git", Kind: Formula}, {Name: "glibc", Kind: Formula}}
+	enriched, err := EnrichEntries(context.Background(), brew, rows)
+	if err != nil || len(enriched) != 2 {
+		t.Fatalf("enriched = %+v, %v", enriched, err)
+	}
+	editor, git := enriched[0], enriched[1]
+	if editor.Name != "editor" || editor.Description != "A text editor" || editor.Latest != "2.0,20" || editor.Details == nil {
+		t.Fatalf("cask not enriched: %+v", editor)
+	}
+	if git.Name != "git" || git.Description != "Version control" || git.Latest != "2.55_1" || git.Details == nil || git.Details.License != "GPL-2.0-only" {
+		t.Fatalf("formula not enriched: %+v", git)
+	}
+	if rows[2].Details != nil || len(rows) != 3 {
+		t.Fatal("the caller's rows must not change")
+	}
+}
+
+func TestEnrichEntriesFailureKeepsTheRows(t *testing.T) {
+	brew := fakeBrew(t, `echo 'Error: No available formula with the name "gone"' >&2; exit 1`)
+	rows := []Entry{{Name: "git", Kind: Formula}, {Name: "gone", Kind: Formula}}
+	enriched, err := EnrichEntries(context.Background(), brew, rows)
+	if err == nil || !strings.Contains(err.Error(), "No available formula") || len(enriched) != 2 || enriched[0].Details != nil {
+		t.Fatalf("a failed lookup should return the plain rows and the error: %+v, %v", enriched, err)
+	}
+	if enriched, err = EnrichEntries(context.Background(), "/missing/brew", nil); err != nil || len(enriched) != 0 {
+		t.Fatalf("nothing to look up should not run brew: %+v, %v", enriched, err)
 	}
 }

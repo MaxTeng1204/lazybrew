@@ -65,12 +65,13 @@ func (v installedFormulaVersion) installReason() string {
 type brewInventory struct {
 	Formulae []struct {
 		PackageDetails
-		Name      string
-		FullName  string `json:"full_name"`
-		Revision  int
-		Pinned    bool
-		Versions  struct{ Stable string }
-		Installed []installedFormulaVersion
+		Name         string
+		FullName     string `json:"full_name"`
+		Revision     int
+		Pinned       bool
+		Versions     struct{ Stable string }
+		Installed    []installedFormulaVersion
+		Requirements []struct{ Name string }
 	}
 	Casks []struct {
 		PackageDetails
@@ -342,4 +343,58 @@ func SearchEntries(ctx context.Context, path, query string) ([]Entry, error) {
 	}
 	group.Wait()
 	return append(rows[0], rows[1]...), errors.Join(errs[:]...)
+}
+
+// EnrichEntries fills in descriptions and details for catalog rows with one brew call per kind.
+// It drops formulae that only run on Linux, which the analytics behind the popular list include.
+// If brew fails it returns the rows unchanged with the error, so the rows stay usable.
+func EnrichEntries(ctx context.Context, path string, rows []Entry) ([]Entry, error) {
+	var names [2][]string
+	for _, row := range rows {
+		if ValidIdentifier(row.Name, 1, 3) {
+			kind := 0
+			if row.Kind == Cask {
+				kind = 1
+			}
+			names[kind] = append(names[kind], row.Name)
+		}
+	}
+	var inventories [2]brewInventory
+	var errs [2]error
+	var group sync.WaitGroup
+	for i, kind := range []string{Formula, Cask} {
+		if len(names[i]) > 0 {
+			group.Go(func() {
+				args := append([]string{"info", "--json=v2", "--" + strings.ToLower(kind), "--"}, names[i]...)
+				errs[i] = readJSON(ctx, path, &inventories[i], args...)
+			})
+		}
+	}
+	group.Wait()
+	if err := errors.Join(errs[:]...); err != nil {
+		return rows, err
+	}
+	formulae := make(map[string]int)
+	for i, f := range inventories[0].Formulae {
+		formulae[f.Name] = i
+	}
+	casks := make(map[string]int)
+	for i, c := range inventories[1].Casks {
+		casks[c.Token] = i
+	}
+	enriched := make([]Entry, 0, len(rows))
+	for _, row := range rows {
+		if i, found := formulae[row.Name]; found && row.Kind == Formula {
+			f := &inventories[0].Formulae[i]
+			if slices.ContainsFunc(f.Requirements, func(r struct{ Name string }) bool { return r.Name == "linux" }) {
+				continue
+			}
+			row.Details, row.Description, row.Latest = &f.PackageDetails, PlainOutput(f.Desc), PlainOutput(formulaVersion(f.Versions.Stable, f.Revision))
+		} else if i, found := casks[row.Name]; found && row.Kind == Cask {
+			c := &inventories[1].Casks[i]
+			row.Details, row.Description, row.Latest = &c.PackageDetails, PlainOutput(c.Desc), PlainOutput(c.Version)
+		}
+		enriched = append(enriched, row)
+	}
+	return enriched, nil
 }
