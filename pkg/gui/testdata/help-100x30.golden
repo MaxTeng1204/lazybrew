@@ -18,7 +18,7 @@
 │         │   ←/→, h/l             Move focus between the list, Details, and command log ░ps) ins… │
 │         │   ↑/↓, j/k              Move or scroll                                       ░g 12.0 … │
 │         │   PgUp / PgDn          Move a page                                           ░         │
-│         │   Ctrl+u / Ctrl+d      Move half a page                                      ░         │
+│         │   Ctrl+u / Ctrl+d      Move half a page                                      ░MiB (73… │
 │         │   Home / End, gg / G    Jump to start or end                                 ░         │
 │         │   Enter                Inspect a row or open a Maintenance command           ░         │
 │         │   d                    Show the package dependency tree                      ░         │

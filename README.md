@@ -49,8 +49,11 @@ Panes with more content than fits show a scrollbar on their right edge.
   **Installs (30d)** (Homebrew’s installs over the last 30 days) and **Size**. Anything that can’t be
   measured reads **N/A**. Narrow panes drop Installs, Size, Updated, then Version.
 - **Details:** the description first, then labelled fields. Until you run a
-  command, the Command log shows how many formulae and casks are installed and
-  the disk space they take.
+  command, the Command log shows how many formulae and casks are installed, the
+  disk space they take, and one fun fact about your packages (biggest, oldest,
+  recently updated, most and least installed, or how many are dependencies). The
+  fact is picked at random each time you start Lazybrew; when it names a package,
+  focus the log with **o** and press **Enter** to jump to it.
 - **Sort (S):** Name, Formulae first, Casks first, Installs, Size or Updated, by
   **↑/↓** and **Enter**, keys **1**–**6**, or a click. Choosing the active option
   again reverses it. The list jumps to the top, and packages without a size or
