@@ -723,12 +723,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if follow {
 			m.logView.GotoBottom()
 		}
-		// A finished upgrade hands focus back to the list, which refreshes to show the new versions.
-		// A failed one stays in the log so the error can be read.
-		if m.pending.direct && msg.err == nil {
+		// A command that changed Homebrew hands focus back to the list, which refreshes to show the result.
+		// A failed one stays in the log so the error can be read, and read-only commands keep their output on screen.
+		changed := m.pending.confirm || m.pending.direct
+		if changed && msg.err == nil {
 			m.mode = browseMode
 		}
-		if m.pending.confirm || m.pending.direct {
+		if changed {
 			cmd = m.refreshAfterCommand()
 		}
 	case tea.PasteMsg:

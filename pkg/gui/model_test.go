@@ -390,6 +390,27 @@ func TestFinishedUpgradeReturnsFocusToTheListAndRefreshes(t *testing.T) {
 	}
 }
 
+// Every command that changes Homebrew, confirmed or not, returns focus to the list when it succeeds.
+func TestAnySuccessfulChangeReturnsFocusToTheList(t *testing.T) {
+	git := commands.Entry{Name: "git", Kind: commands.Formula, Installed: true}
+	for _, a := range []action{
+		change("m", "update", "Update Homebrew and taps", "update"),
+		change("U", "upgrade all", "Upgrade all packages", "upgrade"),
+		change("delete", "uninstall", "Uninstall package", "uninstall", "--formula", "git"),
+		change("R", "reinstall", "Reinstall package", "reinstall", "--formula", "git"),
+		prompt(change("I", "install formula", "Install formula by name", "install", "--formula"), packageInput),
+	} {
+		m := newTestModel("/unused/brew")
+		m = updateModel(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+		m = updateModel(m, pageLoaded{page: installedPage, request: m.pages[installedPage].request, rows: []commands.Entry{git}})
+		m.runCommand(a)
+		m = updateModel(m, commandFinished{args: a.args})
+		if m.mode != browseMode || m.running {
+			t.Errorf("%s: focus should be back on the list, mode = %v", a.label, m.mode)
+		}
+	}
+}
+
 func TestFinishedPreviewKeepsFocusInTheLog(t *testing.T) {
 	m := newTestModel("/unused/brew")
 	m = updateModel(m, tea.WindowSizeMsg{Width: 100, Height: 30})
