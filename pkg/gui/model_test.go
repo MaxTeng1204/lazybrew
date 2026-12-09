@@ -423,3 +423,100 @@ func TestLoadSizesReusesCachedBrewRoots(t *testing.T) {
 		t.Fatalf("brewRootsLoaded should cache roots and start measurements: %+v", m.brewRoots)
 	}
 }
+
+func TestMetadataArrivalReordersOnlyWhenSortedByField(t *testing.T) {
+	rows := []commands.Entry{
+		{Name: "alpha", Kind: commands.Formula, Installed: true},
+		{Name: "beta", Kind: commands.Formula, Installed: true},
+	}
+	m := newTestModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: rows})
+
+	// Under default name sort, arriving metadata updates displayed cells without changing row order.
+	m = updateModel(m, installedSizesLoaded{request: m.sizesRequest, sizes: map[string]uint64{"Formula/alpha": 10, "Formula/beta": 5000}})
+	m = updateModel(m, installedTimesLoaded{request: m.sizesRequest, times: map[string]int64{"Formula/alpha": 100, "Formula/beta": 200}})
+	m = updateModel(m, installCountsLoaded{counts: commands.InstallCounts{"Formula/alpha": 1, "Formula/beta": 900}})
+	if m.visible[0].Name != "alpha" || m.visible[1].Name != "beta" {
+		t.Fatalf("name sort order changed unexpectedly: %+v", m.visible)
+	}
+	if !strings.Contains(m.cell(sizeColumn, m.visible[1]), "MiB") || !strings.Contains(m.cell(installsColumn, m.visible[1]), "900") {
+		t.Fatalf("cells should reflect newly arrived metadata: size=%q installs=%q", m.cell(sizeColumn, m.visible[1]), m.cell(installsColumn, m.visible[1]))
+	}
+
+	// Under size sort, newly arrived sizes reorder the list immediately.
+	m.chooseSort(sortSize)
+	m = updateModel(m, installedSizesLoaded{request: m.sizesRequest, sizes: map[string]uint64{"Formula/alpha": 9000, "Formula/beta": 10}})
+	if m.visible[0].Name != "alpha" {
+		t.Fatalf("size sort did not reorder on installedSizesLoaded: %+v", m.visible)
+	}
+
+	// Under updated sort, newly arrived times reorder the list immediately.
+	m.chooseSort(sortUpdated)
+	m = updateModel(m, installedTimesLoaded{request: m.sizesRequest, times: map[string]int64{"Formula/alpha": 100, "Formula/beta": 500}})
+	if m.visible[0].Name != "beta" {
+		t.Fatalf("updated sort did not reorder on installedTimesLoaded: %+v", m.visible)
+	}
+}
+
+func TestSyncTableFilterMatchesCaseInsensitiveAndMultiWord(t *testing.T) {
+	m := newTestModel("/unused/brew")
+	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
+		{Name: "git", Kind: commands.Formula, Version: "2.55", Description: "Distributed VCS", Installed: true},
+		{Name: "übertool", Kind: commands.Cask, Version: "1.0", Description: "Café manager", Installed: true},
+	}})
+
+	for _, test := range []struct {
+		filter string
+		want   []string
+	}{
+		{"GIT", []string{"git"}},
+		{"vcs", []string{"git"}},
+		{"git formula", []string{"git"}},
+		{"café", []string{"übertool"}},
+		{"ÜBER", []string{"übertool"}},
+		{"nomatch", nil},
+	} {
+		m.pages[installedPage].filter = test.filter
+		m.syncTable(false)
+		if len(m.visible) != len(test.want) {
+			t.Errorf("filter %q matched %d rows, want %d", test.filter, len(m.visible), len(test.want))
+			continue
+		}
+		for i, name := range test.want {
+			if m.visible[i].Name != name {
+				t.Errorf("filter %q row %d = %q, want %q", test.filter, i, m.visible[i].Name, name)
+			}
+		}
+	}
+}
+
+func TestRenderCachesStayConsistentAcrossStateChanges(t *testing.T) {
+	m := goldenModel(t, 120, 30)
+	check := func(step string) {
+		t.Helper()
+		if got, want := strings.Join(m.cachedFooter(), "\n"), strings.Join(m.footer(), "\n"); got != want {
+			t.Errorf("%s: cachedFooter drifted from footer", step)
+		}
+		if got, want := m.cachedEmptyLog(), m.emptyLog(); got != want {
+			t.Errorf("%s: cachedEmptyLog drifted from emptyLog", step)
+		}
+		width := m.layout(len(m.footer())).right - 4
+		gotTitle, gotBody, _ := m.renderedSummary(width)
+		wantTitle, wantBody := m.summary(width)
+		if gotTitle != wantTitle || gotBody != wantBody {
+			t.Errorf("%s: renderedSummary drifted from summary", step)
+		}
+	}
+
+	check("initial")
+	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	check("after KeyDown")
+	m = updateModel(m, tea.WindowSizeMsg{Width: 90, Height: 22})
+	check("after resize")
+	m = updateModel(m, tea.BackgroundColorMsg{})
+	check("after theme change")
+	m = updateModel(m, installedTimesLoaded{request: m.sizesRequest, times: map[string]int64{"Formula/git": 1_710_000_000, "Formula/ripgrep": 1_720_000_000}})
+	check("after installedTimesLoaded")
+	m = updateModel(m, tea.KeyPressMsg{Code: 'l', Text: "l"})
+	check("after focusDetails")
+}

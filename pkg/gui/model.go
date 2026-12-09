@@ -127,7 +127,7 @@ type commandLogDue struct{}
 
 const (
 	// Past this size, re-measuring the whole log costs milliseconds per refresh.
-	logThrottleSize    = 32 * 1024
+	logThrottleSize    = 4 * 1024
 	logRefreshInterval = 100 * time.Millisecond
 )
 
@@ -138,6 +138,7 @@ type commandFinished struct {
 
 type model struct {
 	theme                 palette
+	themeVersion          uint64
 	boot                  bootState
 	brew                  string
 	opener                string   // opens links; open on macOS
@@ -184,10 +185,14 @@ type model struct {
 	command               *commandSession
 	cancelCommand         context.CancelFunc
 	commandInput          chan string
-	commandLog            string
+	commandLog            []byte
+	logHeader             string
 	logDirty, logFlushing bool
 	logRefreshed          time.Time
 	logCleaner            commandLogCleaner
+	summaryCache          summaryCache
+	emptyLogCache         emptyLogCache
+	footerCache           footerCache
 }
 
 func NewModel(brew string) model {
@@ -232,6 +237,7 @@ func reloadInstallCounts() tea.Msg {
 
 func (m *model) setTheme(background tea.BackgroundColorMsg) {
 	m.theme = terminalPalette(background)
+	m.themeVersion++
 	m.table.SetStyles(m.theme.tableStyles())
 	input := m.input.Styles()
 	input.Focused.Prompt = m.theme.highlight()
@@ -462,6 +468,71 @@ func (m model) selected() (commands.Entry, bool) {
 	return commands.Entry{}, false
 }
 
+type entryKey struct{ kind, name string }
+
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func containsFold(s, lowerNeedle string) bool {
+	if len(s) == 0 {
+		return lowerNeedle == ""
+	}
+	if lowerNeedle == "" {
+		return true
+	}
+	if !isASCII(s) || !isASCII(lowerNeedle) {
+		return strings.Contains(strings.ToLower(s), lowerNeedle)
+	}
+	if len(s) < len(lowerNeedle) {
+		return false
+	}
+	first := lowerNeedle[0]
+	limit := len(s) - len(lowerNeedle)
+	for i := 0; i <= limit; i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != first {
+			continue
+		}
+		match := true
+		for j := 1; j < len(lowerNeedle); j++ {
+			b := s[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != lowerNeedle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesFilter(row commands.Entry, filter string, hasSpace bool) bool {
+	if containsFold(row.Name, filter) || containsFold(row.Kind, filter) ||
+		containsFold(row.Version, filter) || containsFold(row.Latest, filter) ||
+		containsFold(row.Status, filter) || containsFold(row.Description, filter) {
+		return true
+	}
+	if !hasSpace {
+		return false
+	}
+	fields := strings.Join([]string{row.Name, row.Kind, row.Version, row.Latest, row.Status, row.Description}, " ")
+	return strings.Contains(strings.ToLower(fields), filter)
+}
+
 func (m *model) syncTable(keepSelection bool) {
 	current, selected := m.selected()
 	state := &m.pages[m.page]
@@ -471,26 +542,32 @@ func (m *model) syncTable(keepSelection bool) {
 	if state.loaded {
 		state.restoreSelection = commands.Entry{}
 	}
-	var installed map[string]commands.Entry
+	var installed map[entryKey]commands.Entry
 	if m.page == discoverPage || m.page == outdatedPage {
-		installed = make(map[string]commands.Entry)
-		for _, row := range m.pages[installedPage].rows {
-			installed[row.Kind+"/"+row.Name] = row
+		rows := m.pages[installedPage].rows
+		size := len(rows)
+		if m.page == outdatedPage {
+			size *= 2
+		}
+		installed = make(map[entryKey]commands.Entry, size)
+		for _, row := range rows {
+			installed[entryKey{row.Kind, row.Name}] = row
 			if row.Kind == commands.Cask && m.page == outdatedPage {
 				token := row.Name[strings.LastIndex(row.Name, "/")+1:]
-				installed[row.Kind+"/"+token] = row
+				installed[entryKey{row.Kind, token}] = row
 			}
 		}
 	}
 	catalog := state.rows
-	var items []listItem
+	items := make([]listItem, 0, len(catalog))
 	filter := strings.ToLower(state.filter)
+	filterHasSpace := strings.Contains(filter, " ")
 	for _, row := range catalog {
 		lookupName := row.Name
 		if row.InventoryName != "" {
 			lookupName = row.InventoryName
 		}
-		if match, found := installed[row.Kind+"/"+lookupName]; found {
+		if match, found := installed[entryKey{row.Kind, lookupName}]; found {
 			if m.page == discoverPage {
 				match.Name = row.Name
 				row = match
@@ -499,11 +576,8 @@ func (m *model) syncTable(keepSelection bool) {
 				row.Name, row.Description, row.Details = match.Name, match.Description, match.Details
 			}
 		}
-		if filter != "" {
-			fields := strings.Join([]string{row.Name, row.Kind, row.Version, row.Latest, row.Status, row.Description}, " ")
-			if !strings.Contains(strings.ToLower(fields), filter) {
-				continue
-			}
+		if filter != "" && !matchesFilter(row, filter, filterHasSpace) {
+			continue
 		}
 		matches := sameEntry(current, row)
 		if m.page == outdatedPage && row.Kind == current.Kind && row.Kind == commands.Cask {
@@ -543,7 +617,8 @@ func (m model) needsPackageDetails(row commands.Entry) bool {
 }
 
 func (m *model) focusDetails() {
-	m.showOutput(m.summary(m.output.Width()))
+	title, body, _ := m.renderedSummary(m.output.Width())
+	m.showOutput(title, body)
 }
 
 func (m model) focusedDetails() bool {
@@ -555,7 +630,7 @@ func (m model) commandFocused() bool {
 }
 
 func (m *model) focusCommandLog() {
-	_, hasFact := m.factTarget()
+	_, hasFact := m.cachedFactTarget()
 	if m.logTitle != "" || hasFact {
 		m.mode, m.commandPane = outputMode, true
 	}
@@ -577,15 +652,17 @@ func (m *model) showOutput(title, body string) {
 
 func (m *model) runCommand(a action) tea.Cmd {
 	m.pending = a
-	m.commandLog, m.logDirty, m.logRefreshed = "", false, time.Time{}
+	m.commandLog = m.commandLog[:0]
+	m.logHeader = commands.ShowCommand(a.args)
+	m.logDirty, m.logRefreshed = false, time.Time{}
 	m.logCleaner = commandLogCleaner{}
 	m.logTitle = a.label
-	m.logView.SetContent(commands.ShowCommand(a.args))
+	m.logView.SetContent(m.logHeader)
 	m.logView.GotoBottom()
 	m.mode, m.commandPane = outputMode, true
 	m.running, m.interrupted = true, false
-	m.notice = "Running " + commands.ShowCommand(a.args) + "…"
-	layout := m.layout(len(m.footer()))
+	m.notice = "Running " + m.logHeader + "…"
+	layout := m.layout(len(m.cachedFooter()))
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancelCommand = cancel
 	m.commandInput = make(chan string, 64)
@@ -597,7 +674,16 @@ func (m *model) flushCommandLog() {
 		return
 	}
 	follow := m.logView.AtBottom()
-	m.logView.SetContent(commands.ShowCommand(m.pending.args) + "\n\n" + m.commandLog)
+	header := m.logHeader
+	if header == "" {
+		header = commands.ShowCommand(m.pending.args)
+	}
+	var content strings.Builder
+	content.Grow(len(header) + 2 + len(m.commandLog))
+	content.WriteString(header)
+	content.WriteString("\n\n")
+	content.Write(m.commandLog)
+	m.logView.SetContent(content.String())
 	if follow {
 		m.logView.GotoBottom()
 	}
@@ -618,7 +704,7 @@ func (m *model) writeCommand(input string) {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	previousMode := m.mode
-	footerRows := len(m.footer())
+	footerRows := len(m.cachedFooter())
 	previousLayout := m.layout(footerRows)
 	previousPage := m.page
 	previousEntry, _ := m.selected()
@@ -654,12 +740,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case installedSizesLoaded:
 		if msg.request == m.sizesRequest {
 			m.sizes, m.sizesLoading = msg.sizes, false
-			m.syncTable(true)
+			if m.sortable() && m.sorts[m.page].key == sortSize {
+				m.syncTable(true)
+			}
 		}
 	case installedTimesLoaded:
 		if msg.request == m.sizesRequest {
 			m.updated, m.timesLoading = msg.times, false
-			m.syncTable(true)
+			if m.sortable() && m.sorts[m.page].key == sortUpdated {
+				m.syncTable(true)
+			}
+			if m.focusedDetails() {
+				_, body := m.summary(m.output.Width())
+				m.output.SetContent(body)
+			}
 		}
 	case installCountsLoaded:
 		m.countsFailed, m.countsLoaded = msg.err != nil, true
@@ -672,11 +766,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmd = m.load(discoverPage)
 			}
 		}
-		if m.focusedDetails() {
-			_, body := m.summary(m.output.Width())
-			m.output.SetContent(body)
+		if m.sortable() && m.sorts[m.page].key == sortInstalls {
+			m.syncTable(true)
 		}
-		m.syncTable(true)
 	case discoverSearchDue:
 		if m.pages[discoverPage].request == msg.request {
 			cmd = m.searchDiscover()
@@ -749,18 +841,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.command.read()
 	case commandOutput:
 		cmd = m.command.read()
-		output := m.logCleaner.clean(string(msg))
-		if output == "" {
+		before := len(m.commandLog)
+		m.commandLog = m.logCleaner.appendClean(m.commandLog, string(msg))
+		if len(m.commandLog) == before {
 			break
 		}
-		m.commandLog += output
 		// shortcut: retain the latest 256 KiB, add disk-backed history if full build logs are needed.
 		if len(m.commandLog) > commandLogLimit {
 			start := len(m.commandLog) - commandLogLimit
 			for !utf8.RuneStart(m.commandLog[start]) {
 				start++
 			}
-			m.commandLog = m.commandLog[start:]
+			n := copy(m.commandLog, m.commandLog[start:])
+			m.commandLog = m.commandLog[:n]
 		}
 		m.logDirty = true
 		if len(m.commandLog) <= logThrottleSize || time.Since(m.logRefreshed) >= logRefreshInterval {
@@ -831,19 +924,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if current, _ := m.selected(); m.page != previousPage || current != previousEntry {
 		m.detailOffset = 0
 	}
-	if previousMode != m.mode || footerRows != len(m.footer()) || previousLayout != m.layout(len(m.footer())) {
+	m.refreshEmptyLogCache()
+	m.refreshFooterCache()
+	newFooterRows := len(m.cachedFooter())
+	currentLayout := m.layout(newFooterRows)
+	if previousMode != m.mode || footerRows != newFooterRows || previousLayout != currentLayout {
 		m.resize(m.width, m.height)
+		m.refreshFooterCache()
+		currentLayout = m.layout(len(m.cachedFooter()))
 	}
 	m.keepSelectionVisible()
 	row, selected := m.selected()
 	if m.focusedDetails() && (previousEntry != row || previousWidth != m.output.Width()) {
-		_, body := m.summary(m.output.Width())
+		_, body, _ := m.renderedSummary(m.output.Width())
 		m.output.SetContent(body)
 		if !sameEntry(previousEntry, row) {
 			m.output.GotoTop()
 		}
 	}
 	m.boot.advance()
+	if !m.boot.active && (m.mode == browseMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused()) {
+		m.refreshSummaryCache(currentLayout.right - 4)
+	}
 	cmd = tea.Batch(cmd, m.loadSelectedDetails(row, selected))
 	return m, cmd
 }
@@ -1116,6 +1218,10 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 		if err := m.pages[m.page].err; err != nil {
 			m.showOutput("Homebrew read failed", err.Error())
 		}
+	case "up", "down", "k", "j", "pgup", "pgdown", "b", "f", "ctrl+u", "ctrl+d", "home", "end", "G":
+		var cmd tea.Cmd
+		m.table, cmd = m.table.Update(msg)
+		return cmd
 	default:
 		actions := m.actions()
 		for _, a := range actions {
