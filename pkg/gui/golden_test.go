@@ -24,6 +24,7 @@ func goldenModel(t *testing.T, width, height int) model {
 	t.Cleanup(func() { time.Local = previous })
 
 	m := newTestModel("/unused/brew")
+	m.fact = factBiggest // The real one is random per session.
 	m = updateModel(m, tea.WindowSizeMsg{Width: width, Height: height})
 	m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
 		{Name: "git", Kind: commands.Formula, Version: "2.54", Latest: "2.55", Installed: true, Pinned: true,
