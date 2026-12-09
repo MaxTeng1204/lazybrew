@@ -33,6 +33,7 @@ Press **?** in the app for every shortcut. The main ones:
 | **/** | Filter the list; on Discover, search the catalog as you type |
 | **Ctrl+F** | Catalog search from any tab |
 | **Enter** | Package info; again for Homebrew’s full `brew info` |
+| **u** | Upgrade the selected package right away (no confirmation; **Ctrl+C** stops it) |
 | **d** / **D** | Dependency tree / installed dependents of a formula |
 | **S** | Sort popup |
 | **H** / **B** | Open the package’s homepage / its page on formulae.brew.sh (a tap package opens the tap’s GitHub repo) |

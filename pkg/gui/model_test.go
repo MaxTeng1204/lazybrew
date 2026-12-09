@@ -151,6 +151,7 @@ func TestContextualShortcutsRunDirectly(t *testing.T) {
 		{installedPage, commands.Entry{Name: "git", Kind: commands.Formula, Installed: true}, tea.KeyPressMsg{Code: tea.KeyDelete}, "uninstall", "brew uninstall --formula git", confirmMode, true},
 		{installedPage, commands.Entry{Name: "git", Kind: commands.Formula, Installed: true}, tea.KeyPressMsg{Code: 'd', Text: "d"}, "deps", "brew deps --tree --formula git", outputMode, false},
 		{installedPage, commands.Entry{Name: "git", Kind: commands.Formula, Installed: true}, tea.KeyPressMsg{Code: 'D', Text: "D"}, "dependents", "brew uses --installed git", outputMode, false},
+		{installedPage, commands.Entry{Name: "git", Kind: commands.Formula, Installed: true}, tea.KeyPressMsg{Code: 'u', Text: "u"}, "upgrade", "brew upgrade --formula git", outputMode, true},
 		{installedPage, commands.Entry{Name: "git", Kind: commands.Formula, Installed: true}, tea.KeyPressMsg{Code: 'R', Text: "R"}, "reinstall", "brew reinstall --formula git", confirmMode, false},
 		{maintenancePage, commands.Entry{Name: "Update Homebrew and taps"}, tea.KeyPressMsg{Code: tea.KeyEnter}, "open", "brew update", confirmMode, true},
 	} {
@@ -330,6 +331,29 @@ func TestInstalledFilterUsesSearchPane(t *testing.T) {
 		m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 		if len(m.visible) != 2 || m.pages[installedPage].filter != "" {
 			t.Fatal("Escape should restore the previous filter")
+		}
+	}
+}
+
+// Upgrading one package runs at once; every other action that changes Homebrew still asks first.
+func TestOnlySinglePackageUpgradeSkipsConfirmation(t *testing.T) {
+	for _, row := range []commands.Entry{
+		{Name: "git", Kind: commands.Formula, Installed: true},
+		{Name: "git", Kind: commands.Formula, Installed: true, Pinned: true},
+		{Name: "rectangle", Kind: commands.Cask, Installed: true},
+		{Name: "ripgrep", Kind: commands.Formula},
+	} {
+		for _, a := range packageActions(row) {
+			readOnly := a.args[0] == "info" || a.args[0] == "deps" || a.args[0] == "uses"
+			wantConfirm := !readOnly && a.args[0] != "upgrade"
+			if a.confirm != wantConfirm {
+				t.Errorf("%s %v: confirm = %v, want %v", row.Name, a.args, a.confirm, wantConfirm)
+			}
+		}
+	}
+	for _, a := range maintenanceActions {
+		if len(a.args) > 0 && a.args[0] == "upgrade" && len(a.args) == 1 && !a.confirm {
+			t.Error("Upgrade all must keep its confirmation")
 		}
 	}
 }

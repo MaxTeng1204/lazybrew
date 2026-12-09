@@ -135,7 +135,10 @@ queries remain a single argument after `--`; Brewfile paths remain a single
 `--file=...` argument.
 
 Use `change` for actions that modify Homebrew state. Show the full command
-and wait for confirmation before execution. Preserve cancellation, visible
+and wait for confirmation before execution. The one exception is `u`, which
+upgrades a single package straight away through `direct`; its command still
+shows in the Command log and Ctrl+C stops it. Do not extend `direct` to other
+actions without the maintainer's say-so. Preserve cancellation, visible
 confirmation on small terminals, and the Brewfile trust warning: Homebrew
 executes Brewfiles as Ruby, including for `bundle check`. Keep export from
 overwriting an existing Brewfile.

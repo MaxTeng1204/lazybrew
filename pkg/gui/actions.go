@@ -52,6 +52,12 @@ func change(key, hint, label string, args ...string) action {
 	return a
 }
 
+// direct changes Homebrew state but runs at once, without the confirmation change asks for.
+// It is only for upgrading one package: the command still shows in the Command log and Ctrl+C stops it.
+func direct(key, hint, label string, args ...string) action {
+	return inspect(key, hint, label, args...)
+}
+
 func prompt(a action, kind inputKind) action {
 	a.input = kind
 	return a
@@ -141,7 +147,7 @@ func packageActions(row commands.Entry) []action {
 		actions = append(actions, change("p", "unpin", "Unpin package", "unpin", flag, row.Name))
 	} else {
 		actions = append(actions,
-			change("u", "upgrade", "Upgrade package", "upgrade", flag, row.Name),
+			direct("u", "upgrade", "Upgrade package", "upgrade", flag, row.Name),
 			change("p", "pin", "Pin package", "pin", flag, row.Name),
 		)
 	}
