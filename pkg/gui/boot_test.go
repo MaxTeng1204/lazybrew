@@ -59,36 +59,35 @@ func TestStartupScreenShowsStepProgress(t *testing.T) {
 		}
 
 		m = updateModel(m, tea.BackgroundColorMsg{})
-		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
-		if line := bootLine(t, m, "Read installed packages"); !strings.Contains(line, "Completed") {
-			t.Errorf("installed step = %q", line)
+		if !m.boot.active {
+			t.Fatal("startup screen dismissed before installed packages finished")
+		}
+		if line := bootLine(t, m, "Detect terminal colors"); !strings.Contains(line, "[2/3]") || !strings.Contains(line, "Completed") {
+			t.Errorf("theme step = %q", line)
 		}
 
-		updated, cmd := m.Update(installCountsLoaded{})
-		m = updated.(model)
-		if line := bootLine(t, m, "Load install analytics"); !strings.Contains(line, "[4/4]") || !strings.Contains(line, "Completed") {
-			t.Errorf("analytics step = %q", line)
-		}
-		bootLine(t, m, "✓ Completed")
-		if !m.boot.active || !m.boot.finishing || cmd == nil {
-			t.Fatal("finished startup did not schedule dismissal")
-		}
-		m = updateModel(m, bootFinished{})
+		// Analytics load in the background without blocking startup, and the startup screen dismisses immediately once installed finishes.
+		m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
 		if m.boot.active || !strings.Contains(m.render(), "git") {
-			t.Fatalf("startup screen was not replaced by the main view:\n%s", ansi.Strip(m.render()))
+			t.Fatalf("startup screen was not replaced immediately by the main view:\n%s", ansi.Strip(m.render()))
 		}
 	}
 }
 
 func TestStartupScreenMarksFailuresAndThemeTimeout(t *testing.T) {
 	m := NewModel("/unused/brew")
+	m = updateModel(m, bootThemeExpired{})
+	if line := bootLine(t, m, "Detect terminal colors"); !strings.Contains(line, "Completed") {
+		t.Errorf("theme step = %q", line)
+	}
+	m = NewModel("/unused/brew")
 	m = updateModel(m, pageLoaded{page: installedPage, err: errors.New("brew failed")})
 	if line := bootLine(t, m, "Read installed packages"); !strings.Contains(line, "Failed") {
 		t.Errorf("installed step = %q", line)
 	}
 	m = updateModel(m, bootThemeExpired{})
-	if line := bootLine(t, m, "Detect terminal colors"); !strings.Contains(line, "Completed") {
-		t.Errorf("theme step = %q", line)
+	if m.boot.active {
+		t.Fatal("startup screen should close once all required steps finish, even on failure")
 	}
 	// A stale installed read must not complete the step.
 	m = NewModel("/unused/brew")
@@ -128,8 +127,8 @@ func TestStartupScreenKeys(t *testing.T) {
 	if m.boot.active {
 		t.Fatal("Esc did not skip the startup screen")
 	}
-	// A late dismissal timer is harmless after skipping.
-	m = updateModel(m, bootFinished{})
+	// Completing remaining steps after skipping keeps the main view active.
+	m = updateModel(m, tea.BackgroundColorMsg{})
 	if m.boot.active {
 		t.Fatal("startup screen returned")
 	}

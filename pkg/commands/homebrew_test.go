@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -237,6 +238,66 @@ func TestReadInstallCounts(t *testing.T) {
 	}
 	if len(counts) != 1 || counts["Formula/git"] != 1234 {
 		t.Fatalf("counts from the healthy source should survive: %v", counts)
+	}
+}
+
+func TestReadInstallCountsDiskCache(t *testing.T) {
+	var hits atomic.Int64
+	var failCask atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		switch r.URL.Path {
+		case "/install/30d.json":
+			w.Write([]byte(`{"items":[{"formula":"git","count":"1,234"}]}`))
+		case "/cask-install/30d.json":
+			if failCask.Load() {
+				http.Error(w, "down", http.StatusBadGateway)
+				return
+			}
+			w.Write([]byte(`{"items":[{"cask":"editor","count":"500"}]}`))
+		}
+	}))
+	defer server.Close()
+	cachePath := filepath.Join(t.TempDir(), "lazybrew", "analytics.json")
+
+	// Partial failure must not write the cache.
+	failCask.Store(true)
+	if _, err := readInstallCountsCached(context.Background(), server.URL+"/", cachePath, time.Hour, false); err == nil {
+		t.Fatal("expected partial failure error")
+	}
+	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
+		t.Fatal("partial failure should not be cached")
+	}
+
+	// Clean fetch populates the cache; a second read uses the cache without HTTP requests.
+	failCask.Store(false)
+	hits.Store(0)
+	counts, err := readInstallCountsCached(context.Background(), server.URL+"/", cachePath, time.Hour, false)
+	if err != nil || counts["Formula/git"] != 1234 || counts["Cask/editor"] != 500 || hits.Load() != 2 {
+		t.Fatalf("initial fetch: counts=%v err=%v hits=%d", counts, err, hits.Load())
+	}
+	counts, err = readInstallCountsCached(context.Background(), server.URL+"/", cachePath, time.Hour, false)
+	if err != nil || counts["Formula/git"] != 1234 || hits.Load() != 2 {
+		t.Fatalf("cache hit should avoid HTTP: counts=%v err=%v hits=%d", counts, err, hits.Load())
+	}
+
+	// Refresh bypasses the cache.
+	counts, err = readInstallCountsCached(context.Background(), server.URL+"/", cachePath, time.Hour, true)
+	if err != nil || counts["Formula/git"] != 1234 || hits.Load() != 4 {
+		t.Fatalf("refresh should bypass cache: counts=%v err=%v hits=%d", counts, err, hits.Load())
+	}
+
+	// Expired or corrupt cache falls back to HTTP.
+	counts, err = readInstallCountsCached(context.Background(), server.URL+"/", cachePath, 0, false)
+	if err != nil || counts["Formula/git"] != 1234 || hits.Load() != 6 {
+		t.Fatalf("expired cache should refetch: counts=%v err=%v hits=%d", counts, err, hits.Load())
+	}
+	if err := os.WriteFile(cachePath, []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	counts, err = readInstallCountsCached(context.Background(), server.URL+"/", cachePath, time.Hour, false)
+	if err != nil || counts["Formula/git"] != 1234 || hits.Load() != 8 {
+		t.Fatalf("corrupt cache should fall back to HTTP: counts=%v err=%v hits=%d", counts, err, hits.Load())
 	}
 }
 

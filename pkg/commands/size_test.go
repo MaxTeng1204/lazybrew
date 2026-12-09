@@ -107,3 +107,49 @@ func TestInstalledTimesUsesTheNewestReceipt(t *testing.T) {
 		t.Error("a package without a receipt should be skipped")
 	}
 }
+
+func TestReadBrewRootsSharedAcrossSizesAndTimes(t *testing.T) {
+	root := t.TempDir()
+	cellar, caskroom := filepath.Join(root, "Cellar"), filepath.Join(root, "Caskroom")
+	writeSized(t, filepath.Join(cellar, "wget", "1.0", "bin", "wget"), 16*1024)
+	if err := os.WriteFile(filepath.Join(cellar, "wget", "1.0", "INSTALL_RECEIPT.json"), []byte(`{"time":42}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(caskroom, "editor", ".metadata"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(caskroom, "editor", ".metadata", "INSTALL_RECEIPT.json"), []byte(`{"time":99}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	calls := filepath.Join(root, "calls")
+	brew := fakeBrew(t, fmt.Sprintf(`printf '%%s\n' "$1" >> '%s'; case "$1" in --cellar) echo '%s';; --caskroom) echo '%s';; *) exit 2;; esac`, calls, cellar, caskroom))
+
+	roots, err := ReadBrewRoots(context.Background(), brew)
+	if err != nil || roots.Cellar != cellar || roots.Caskroom != caskroom {
+		t.Fatalf("roots = %+v, err = %v", roots, err)
+	}
+	times, err := InstalledTimesAt(roots)
+	if err != nil || times["Formula/wget"] != 42 || times["Cask/editor"] != 99 {
+		t.Fatalf("times = %v, err = %v", times, err)
+	}
+	sizes, err := InstalledSizesAt(context.Background(), roots)
+	if err != nil || sizes["Formula/wget"] == 0 {
+		t.Fatalf("sizes = %v, err = %v", sizes, err)
+	}
+	raw, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(os.ExpandEnv(string(raw))); got == 0 {
+		t.Fatal("expected brew calls")
+	}
+	lines := 0
+	for _, b := range raw {
+		if b == '\n' {
+			lines++
+		}
+	}
+	if lines != 2 {
+		t.Fatalf("expected 2 brew invocations (cellar + caskroom), got %d:\n%s", lines, raw)
+	}
+}

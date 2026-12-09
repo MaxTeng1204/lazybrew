@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,11 +19,89 @@ import (
 
 type InstallCounts map[string]uint64
 
-const analyticsBase = "https://formulae.brew.sh/api/analytics/"
+const (
+	analyticsBase     = "https://formulae.brew.sh/api/analytics/"
+	analyticsCacheTTL = 6 * time.Hour
+)
 
-// ReadInstallCounts returns every count it could read, plus an error for each source that failed.
+type analyticsCache struct {
+	SavedAt time.Time     `json:"saved_at"`
+	Counts  InstallCounts `json:"counts"`
+}
+
+// ReadInstallCounts returns every count it could read, using a recent on-disk cache when available.
 func ReadInstallCounts(ctx context.Context) (InstallCounts, error) {
-	return readInstallCounts(ctx, analyticsBase)
+	return readInstallCountsCached(ctx, analyticsBase, analyticsCachePath(), analyticsCacheTTL, false)
+}
+
+// ReadInstallCountsFresh bypasses the on-disk cache, fetches fresh counts, and updates the cache on success.
+func ReadInstallCountsFresh(ctx context.Context) (InstallCounts, error) {
+	return readInstallCountsCached(ctx, analyticsBase, analyticsCachePath(), analyticsCacheTTL, true)
+}
+
+func analyticsCachePath() string {
+	dir, err := os.UserCacheDir()
+	if err != nil || dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "lazybrew", "analytics.json")
+}
+
+func readInstallCountsCached(ctx context.Context, base, cachePath string, ttl time.Duration, refresh bool) (InstallCounts, error) {
+	if !refresh && cachePath != "" {
+		if cached, ok := loadAnalyticsCache(cachePath, ttl); ok {
+			return cached, nil
+		}
+	}
+	counts, err := readInstallCounts(ctx, base)
+	if err == nil && len(counts) > 0 && cachePath != "" {
+		saveAnalyticsCache(cachePath, counts)
+	}
+	return counts, err
+}
+
+func loadAnalyticsCache(path string, ttl time.Duration) (InstallCounts, bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	var cached analyticsCache
+	if err := json.Unmarshal(raw, &cached); err != nil || len(cached.Counts) == 0 || cached.SavedAt.IsZero() {
+		return nil, false
+	}
+	age := time.Since(cached.SavedAt)
+	if age < -time.Minute || age >= ttl {
+		return nil, false
+	}
+	return cached.Counts, true
+}
+
+func saveAnalyticsCache(path string, counts InstallCounts) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	raw, err := json.Marshal(analyticsCache{SavedAt: time.Now().UTC(), Counts: counts})
+	if err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(dir, "analytics-*.tmp")
+	if err != nil {
+		return
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(raw); err != nil {
+		tmp.Close()
+		os.Remove(tmpPath)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpPath)
+		return
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		os.Remove(tmpPath)
+	}
 }
 
 func readInstallCounts(ctx context.Context, base string) (InstallCounts, error) {
@@ -35,7 +115,7 @@ func readInstallCounts(ctx context.Context, base string) (InstallCounts, error) 
 		})
 	}
 	group.Wait()
-	result := make(InstallCounts)
+	result := make(InstallCounts, len(counts[0])+len(counts[1]))
 	for _, c := range counts {
 		maps.Copy(result, c)
 	}
@@ -65,7 +145,7 @@ func fetchInstallCounts(ctx context.Context, client *http.Client, url, kind stri
 	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
 		return nil, fmt.Errorf("%s: %w", url, err)
 	}
-	counts := make(InstallCounts)
+	counts := make(InstallCounts, len(data.Items))
 	for _, row := range data.Items {
 		name := row.Formula
 		if kind == Cask {

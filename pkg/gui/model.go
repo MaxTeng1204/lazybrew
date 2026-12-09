@@ -89,6 +89,11 @@ type installedTimesLoaded struct {
 	times   map[string]int64
 }
 
+type brewRootsLoaded struct {
+	request uint64
+	roots   commands.BrewRoots
+}
+
 type discoverSearchDue struct{ request uint64 }
 
 type pageLoaded struct {
@@ -148,6 +153,9 @@ type model struct {
 	timesLoading          bool
 	sizesRequest          uint64
 	sizesCancel           context.CancelFunc
+	brewRoots             commands.BrewRoots
+	brewRootsLoaded       bool
+	skipNextSizes         bool
 	countsFailed          bool
 	countsLoaded          bool
 	searchCancel          context.CancelFunc
@@ -214,6 +222,11 @@ func (m model) Init() tea.Cmd {
 
 func loadInstallCounts() tea.Msg {
 	counts, err := commands.ReadInstallCounts(context.Background())
+	return installCountsLoaded{counts, err}
+}
+
+func reloadInstallCounts() tea.Msg {
+	counts, err := commands.ReadInstallCountsFresh(context.Background())
 	return installCountsLoaded{counts, err}
 }
 
@@ -360,11 +373,11 @@ func (m *model) refresh() tea.Cmd {
 			m.cancelSearch()
 			m.sequence++
 			state.request, state.loading, state.waiting = m.sequence, true, true
-			return loadInstallCounts
+			return reloadInstallCounts
 		}
 		if m.countsFailed {
 			// Ctrl+R is also the retry for a failed analytics download.
-			return tea.Batch(m.load(discoverPage), loadInstallCounts)
+			return tea.Batch(m.load(discoverPage), reloadInstallCounts)
 		}
 		return m.load(discoverPage)
 	}
@@ -382,23 +395,63 @@ func (m model) installedInventoryReady() bool {
 	return state.loaded && state.err == nil
 }
 
-func (m *model) refreshAfterCommand() tea.Cmd {
+func affectedPages(args []string) (pages []page, clearDiscover, refreshSizes bool) {
+	if len(args) > 0 {
+		switch args[0] {
+		case "services":
+			return []page{servicesPage}, false, false
+		case "tap", "untap":
+			return []page{tapsPage, discoverPage}, true, false
+		case "pin", "unpin":
+			return []page{installedPage, outdatedPage}, false, false
+		case "update":
+			return []page{outdatedPage, discoverPage, tapsPage}, true, false
+		case "bundle":
+			if len(args) > 1 && (args[1] == "dump" || args[1] == "check") {
+				return nil, false, false
+			}
+		}
+	}
+	return []page{installedPage, outdatedPage, discoverPage, servicesPage, tapsPage}, true, true
+}
+
+func (m *model) refreshAfterCommand(args ...string) tea.Cmd {
+	pages, clearDiscover, refreshSizes := affectedPages(args)
+	if len(pages) == 0 && !clearDiscover {
+		return nil
+	}
 	selected, _ := m.selected()
-	m.discoverCache = nil
-	m.cancelSearch()
-	for _, p := range []page{installedPage, outdatedPage, discoverPage, servicesPage, tapsPage} {
+	if clearDiscover {
+		m.discoverCache = nil
+		m.cancelSearch()
+	}
+	var invalidatesCurrent, invalidatesInstalled bool
+	for _, p := range pages {
 		m.sequence++
 		state := &m.pages[p]
 		*state = pageState{filter: state.filter, query: state.query, request: m.sequence}
 		if m.page == p {
 			state.restoreSelection = selected
+			invalidatesCurrent = true
+		}
+		if p == installedPage {
+			invalidatesInstalled = true
 		}
 	}
-	m.syncTable(true)
-	if m.page == installedPage || m.page == maintenancePage {
-		return m.load(installedPage)
+	if invalidatesInstalled {
+		m.skipNextSizes = !refreshSizes
 	}
-	return tea.Batch(m.load(installedPage), m.load(m.page))
+	if invalidatesCurrent {
+		m.syncTable(true)
+	}
+	var cmds []tea.Cmd
+	if invalidatesInstalled {
+		cmds = append(cmds, m.load(installedPage))
+	}
+	if invalidatesCurrent && m.page != installedPage {
+		cmds = append(cmds, m.load(m.page))
+	}
+	return tea.Batch(cmds...)
 }
 
 func (m model) selected() (commands.Entry, bool) {
@@ -576,8 +629,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.boot.complete(bootTheme, nil)
 	case bootThemeExpired:
 		m.boot.complete(bootTheme, nil)
-	case bootFinished:
-		m.boot.active = false
 	case spinner.TickMsg:
 		// Stop the animation once the startup screen closes.
 		if m.boot.active {
@@ -585,6 +636,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
+	case brewRootsLoaded:
+		if msg.request == m.sizesRequest {
+			if msg.roots.Cellar == "" && msg.roots.Caskroom == "" {
+				m.sizesLoading, m.timesLoading = false, false
+				break
+			}
+			m.brewRoots = msg.roots
+			m.brewRootsLoaded = msg.roots.Cellar != "" && msg.roots.Caskroom != ""
+			if m.sizesCancel != nil {
+				m.sizesCancel()
+			}
+			var ctx context.Context
+			ctx, m.sizesCancel = context.WithCancel(context.Background())
+			cmd = m.measureSizes(ctx, msg.request, msg.roots)
+		}
 	case installedSizesLoaded:
 		if msg.request == m.sizesRequest {
 			m.sizes, m.sizesLoading = msg.sizes, false
@@ -596,7 +662,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.syncTable(true)
 		}
 	case installCountsLoaded:
-		m.boot.complete(bootAnalytics, msg.err)
 		m.countsFailed, m.countsLoaded = msg.err != nil, true
 		if len(msg.counts) > 0 || m.installCounts == nil {
 			m.installCounts = msg.counts
@@ -621,7 +686,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if state.request == msg.request {
 			if msg.page == installedPage {
 				m.boot.complete(bootInstalled, msg.err)
-				if msg.err == nil {
+				skipSizes := m.skipNextSizes
+				m.skipNextSizes = false
+				if msg.err == nil && !skipSizes {
 					cmd = m.loadSizes()
 				}
 			}
@@ -724,7 +791,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.logView.GotoBottom()
 		}
 		if m.pending.confirm {
-			cmd = m.refreshAfterCommand()
+			cmd = m.refreshAfterCommand(msg.args...)
 		}
 	case tea.PasteMsg:
 		switch {
@@ -776,7 +843,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.output.GotoTop()
 		}
 	}
-	cmd = tea.Batch(cmd, m.boot.advance(), m.loadSelectedDetails(row, selected))
+	m.boot.advance()
+	cmd = tea.Batch(cmd, m.loadSelectedDetails(row, selected))
 	return m, cmd
 }
 
@@ -789,14 +857,25 @@ func (m *model) loadSizes() tea.Cmd {
 	ctx, m.sizesCancel = context.WithCancel(context.Background())
 	m.sizesRequest++
 	m.sizesLoading, m.timesLoading = true, true
-	request, brew := m.sizesRequest, m.brew
+	request := m.sizesRequest
+	if m.brewRootsLoaded {
+		return m.measureSizes(ctx, request, m.brewRoots)
+	}
+	brew := m.brew
+	return func() tea.Msg {
+		roots, _ := commands.ReadBrewRoots(ctx, brew)
+		return brewRootsLoaded{request: request, roots: roots}
+	}
+}
+
+func (m *model) measureSizes(ctx context.Context, request uint64, roots commands.BrewRoots) tea.Cmd {
 	return tea.Batch(
 		func() tea.Msg {
-			times, _ := commands.InstalledTimes(ctx, brew)
+			times, _ := commands.InstalledTimesAt(roots)
 			return installedTimesLoaded{request: request, times: times}
 		},
 		func() tea.Msg {
-			sizes, _ := commands.InstalledSizes(ctx, brew)
+			sizes, _ := commands.InstalledSizesAt(ctx, roots)
 			return installedSizesLoaded{request: request, sizes: sizes}
 		},
 	)

@@ -135,7 +135,7 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func readBrew(parent context.Context, path string, args ...string) (string, string, error) {
+func readBrewRaw(parent context.Context, path string, args ...string) ([]byte, string, error) {
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
@@ -144,22 +144,27 @@ func readBrew(parent context.Context, path string, args ...string) (string, stri
 	var stderr cappedBuffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.Output()
-	output, warnings := strings.TrimSpace(PlainOutput(string(stdout))), strings.TrimSpace(PlainOutput(stderr.buf.String()))
+	warnings := strings.TrimSpace(PlainOutput(stderr.buf.String()))
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
 	if err != nil {
-		return output, warnings, fmt.Errorf("%s: %w", ShowCommand(args), err)
+		return stdout, warnings, fmt.Errorf("%s: %w", ShowCommand(args), err)
 	}
-	return output, warnings, nil
+	return stdout, warnings, nil
+}
+
+func readBrew(parent context.Context, path string, args ...string) (string, string, error) {
+	stdout, warnings, err := readBrewRaw(parent, path, args...)
+	return strings.TrimSpace(PlainOutput(string(stdout))), warnings, err
 }
 
 func readJSON[T any](ctx context.Context, path string, result *T, args ...string) error {
-	output, stderr, err := readBrew(ctx, path, args...)
+	stdout, stderr, err := readBrewRaw(ctx, path, args...)
 	if err != nil {
 		return errors.Join(err, stderrError(stderr))
 	}
-	if err := json.Unmarshal([]byte(output), result); err != nil {
+	if err := json.Unmarshal(stdout, result); err != nil {
 		return fmt.Errorf("%s returned invalid JSON: %w", ShowCommand(args), err)
 	}
 	return nil

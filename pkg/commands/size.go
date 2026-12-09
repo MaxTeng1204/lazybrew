@@ -4,34 +4,74 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 // duBatch keeps each du invocation well under the argument size limit.
 const duBatch = 500
 
+// BrewRoots holds Homebrew's Cellar and Caskroom directories so callers can resolve them once.
+type BrewRoots struct {
+	Cellar   string
+	Caskroom string
+}
+
+// ReadBrewRoots resolves Homebrew's Cellar and Caskroom directories in parallel.
+// It returns whichever paths succeeded alongside any error.
+func ReadBrewRoots(ctx context.Context, brew string) (BrewRoots, error) {
+	var roots BrewRoots
+	var errs [2]error
+	var group sync.WaitGroup
+	group.Go(func() {
+		roots.Cellar, _, errs[0] = readBrew(ctx, brew, "--cellar")
+	})
+	group.Go(func() {
+		roots.Caskroom, _, errs[1] = readBrew(ctx, brew, "--caskroom")
+	})
+	group.Wait()
+	return roots, errors.Join(errs[:]...)
+}
+
 // InstalledSizes measures the disk usage, in KiB, of every installed formula and cask with a few du calls.
 // Keys are "Formula/<name>" and "Cask/<token>" using the directory name, so tap packages match their short name.
 // It returns whatever it could measure, plus an error for each root that failed.
 func InstalledSizes(ctx context.Context, brew string) (map[string]uint64, error) {
+	roots, rootErr := ReadBrewRoots(ctx, brew)
+	sizes, err := InstalledSizesAt(ctx, roots)
+	return sizes, errors.Join(rootErr, err)
+}
+
+// InstalledSizesAt measures the disk usage of installed formulae and casks concurrently under resolved roots.
+func InstalledSizesAt(ctx context.Context, roots BrewRoots) (map[string]uint64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	sizes := make(map[string]uint64)
-	var errs []error
 	// Caskroom holds symlinks to the installed apps, so casks are measured through them.
-	for _, root := range []struct{ kind, flag string }{{Formula, "--cellar"}, {Cask, "--caskroom"}} {
-		dir, _, err := readBrew(ctx, brew, root.flag)
-		if err == nil {
-			err = measureDirectories(ctx, sizes, root.kind, dir)
+	dirs := [2]struct{ kind, dir string }{{Formula, roots.Cellar}, {Cask, roots.Caskroom}}
+	var parts [2]map[string]uint64
+	var errs [2]error
+	var group sync.WaitGroup
+	for i, root := range dirs {
+		if root.dir == "" {
+			continue
 		}
-		errs = append(errs, err)
+		group.Go(func() {
+			parts[i] = make(map[string]uint64)
+			errs[i] = measureDirectories(ctx, parts[i], root.kind, root.dir)
+		})
 	}
-	return sizes, errors.Join(errs...)
+	group.Wait()
+	sizes := make(map[string]uint64, len(parts[0])+len(parts[1]))
+	for _, part := range parts {
+		maps.Copy(sizes, part)
+	}
+	return sizes, errors.Join(errs[:]...)
 }
 
 func measureDirectories(ctx context.Context, sizes map[string]uint64, kind, dir string) error {

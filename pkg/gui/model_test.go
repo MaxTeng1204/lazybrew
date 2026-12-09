@@ -333,3 +333,93 @@ func TestInstalledFilterUsesSearchPane(t *testing.T) {
 		}
 	}
 }
+
+func TestRefreshAfterCommandScopesInvalidation(t *testing.T) {
+	setup := func() model {
+		m := newTestModel("/unused/brew")
+		for _, p := range []page{installedPage, outdatedPage, discoverPage, servicesPage, tapsPage} {
+			m.pages[p] = pageState{loaded: true, request: uint64(p + 1), rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}}
+		}
+		m.discoverCache = []discoverResult{{query: "git", rows: []commands.Entry{{Name: "git", Kind: commands.Formula}}}}
+		m.syncTable(false)
+		return m
+	}
+
+	// Services commands only reload Services.
+	m := setup()
+	m.page = servicesPage
+	m.refreshAfterCommand("services", "restart", "redis")
+	if !m.pages[installedPage].loaded || !m.pages[outdatedPage].loaded || len(m.discoverCache) != 1 {
+		t.Fatal("services command should not invalidate unrelated tabs or discoverCache")
+	}
+	if !m.pages[servicesPage].loading {
+		t.Fatal("services command should reload servicesPage")
+	}
+
+	// Tap/untap invalidates Taps and Discover, not Installed.
+	m = setup()
+	m.page = tapsPage
+	m.refreshAfterCommand("tap", "owner/tap")
+	if !m.pages[installedPage].loaded || !m.pages[servicesPage].loaded {
+		t.Fatal("tap command should not invalidate Installed or Services")
+	}
+	if !m.pages[tapsPage].loading || len(m.discoverCache) != 0 {
+		t.Fatal("tap command should reload Taps and clear discoverCache")
+	}
+
+	// Pin/unpin reloads Installed without re-measuring disk sizes.
+	m = setup()
+	m.page = installedPage
+	m.refreshAfterCommand("pin", "--formula", "git")
+	if !m.pages[installedPage].loading || m.pages[outdatedPage].loaded || !m.pages[servicesPage].loaded || len(m.discoverCache) != 1 {
+		t.Fatal("pin should only invalidate Installed and Outdated")
+	}
+	sizesBefore := m.sizesRequest
+	m = updateModel(m, pageLoaded{page: installedPage, request: m.pages[installedPage].request, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true, Pinned: true}}})
+	if m.sizesRequest != sizesBefore {
+		t.Fatal("pin should not re-run disk size measurement")
+	}
+
+	// Update invalidates Outdated, Discover, Taps and discoverCache, not Installed.
+	m = setup()
+	m.page = outdatedPage
+	m.refreshAfterCommand("update")
+	if !m.pages[installedPage].loaded || !m.pages[servicesPage].loaded {
+		t.Fatal("update should not invalidate Installed or Services")
+	}
+	if !m.pages[outdatedPage].loading || len(m.discoverCache) != 0 {
+		t.Fatal("update should reload Outdated and clear discoverCache")
+	}
+
+	// Bundle dump and check do not modify Homebrew inventory.
+	for _, sub := range []string{"dump", "check"} {
+		m = setup()
+		if cmd := m.refreshAfterCommand("bundle", sub, "--file=Brewfile"); cmd != nil {
+			t.Fatalf("bundle %s should not trigger a reload", sub)
+		}
+		if !m.pages[installedPage].loaded || len(m.discoverCache) != 1 {
+			t.Fatalf("bundle %s should leave loaded state intact", sub)
+		}
+	}
+}
+
+func TestLoadSizesReusesCachedBrewRoots(t *testing.T) {
+	m := newTestModel("/unused/brew")
+	m.brewRoots = commands.BrewRoots{Cellar: "/tmp/cellar", Caskroom: "/tmp/caskroom"}
+	m.brewRootsLoaded = true
+	if cmd := m.loadSizes(); cmd == nil {
+		t.Fatal("expected size measurement commands")
+	}
+	if !m.sizesLoading || !m.timesLoading {
+		t.Fatal("loading flags should be set")
+	}
+
+	// When roots are not cached yet, brewRootsLoaded transitions into measurement and caches roots.
+	m = newTestModel("/unused/brew")
+	m.loadSizes()
+	next, cmd := m.Update(brewRootsLoaded{request: m.sizesRequest, roots: commands.BrewRoots{Cellar: "/c", Caskroom: "/k"}})
+	m = next.(model)
+	if !m.brewRootsLoaded || m.brewRoots.Cellar != "/c" || m.brewRoots.Caskroom != "/k" || cmd == nil {
+		t.Fatalf("brewRootsLoaded should cache roots and start measurements: %+v", m.brewRoots)
+	}
+}
