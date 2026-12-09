@@ -18,7 +18,7 @@ func TestSecondCtrlCForcesStopOfCommandThatIgnoresInterrupt(t *testing.T) {
 	cmd := m.runCommand(inspect("", "", "Test command", "config"))
 	m = startTestCommand(t, m, cmd)
 	session := m.command
-	for !strings.Contains(m.commandLog, "ready") {
+	for !strings.Contains(string(m.commandLog), "ready") {
 		m = updateModel(m, nextCommandEvent(t, session))
 	}
 	ctrlC := tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
@@ -74,7 +74,7 @@ func TestLargeCommandLogRefreshIsThrottled(t *testing.T) {
 	m.running = true
 	m.pending = inspect("", "", "Test command", "info")
 	m.command = &commandSession{events: make(chan tea.Msg, 1)}
-	m.commandLog = strings.Repeat("filler\n", logThrottleSize/7+1)
+	m.commandLog = []byte(strings.Repeat("filler\n", logThrottleSize/7+1))
 
 	m = updateModel(m, commandOutput("first\n"))
 	if !strings.Contains(m.logView.GetContent(), "first") {

@@ -62,7 +62,7 @@ exit 7
 	next, cmd := m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
 	m = startTestCommand(t, next.(model), cmd)
 	session := m.command
-	for !strings.Contains(m.commandLog, "Password: ") {
+	for !strings.Contains(string(m.commandLog), "Password: ") {
 		m = updateModel(m, nextCommandEvent(t, session))
 	}
 	if !m.running || !strings.Contains(m.logView.GetContent(), "working...") {
@@ -119,7 +119,7 @@ read -r response
 	cmd := m.runCommand(inspect("", "", "Test command", "info"))
 	m = startTestCommand(t, m, cmd)
 	session := m.command
-	for !strings.Contains(m.commandLog, "ready") {
+	for !strings.Contains(string(m.commandLog), "ready") {
 		m = updateModel(m, nextCommandEvent(t, session))
 	}
 	m = updateModel(m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
@@ -260,7 +260,7 @@ func TestInterruptWhilePasteIsBlocked(t *testing.T) {
 	cmd := m.runCommand(inspect("", "", "test", "config"))
 	m = startTestCommand(t, m, cmd)
 	session := m.command
-	for !strings.Contains(m.commandLog, "ready") {
+	for !strings.Contains(string(m.commandLog), "ready") {
 		m = updateModel(m, nextCommandEvent(t, session))
 	}
 	start := time.Now()
@@ -357,14 +357,14 @@ func TestCommandLogTrimsCleanUTF8(t *testing.T) {
 	m = updateModel(m, commandOutput("🍺"[2:]+"\r"))
 	m = updateModel(m, commandOutput("\nnext\x1b]0;"))
 	m = updateModel(m, commandOutput("title\x1b\\\tend"))
-	if m.commandLog != "🍺\nnext end" {
+	if string(m.commandLog) != "🍺\nnext end" {
 		t.Fatalf("split terminal output was damaged: %q", m.commandLog)
 	}
 	body := strings.Repeat(strings.Repeat("x", 63)+"\n", commandLogLimit/64)
 	body = body[:commandLogLimit-2]
 	m = updateModel(m, commandOutput("🍺"+body+"\x1b[32m"))
 	m = updateModel(m, commandOutput("y\x1b[0m"))
-	if len(m.commandLog) > commandLogLimit || m.commandLog != body+"y" {
+	if len(m.commandLog) > commandLogLimit || string(m.commandLog) != body+"y" {
 		t.Fatalf("trimmed log contains a partial rune or ANSI sequence: length=%d", len(m.commandLog))
 	}
 }

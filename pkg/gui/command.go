@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -203,27 +204,29 @@ type commandLogCleaner struct {
 }
 
 func (c *commandLogCleaner) clean(input string) string {
+	return string(c.appendClean(make([]byte, 0, len(input)), input))
+}
+
+func (c *commandLogCleaner) appendClean(dst []byte, input string) []byte {
 	if c.parser == nil {
 		c.parser = ansi.NewParser()
 		// Escape payloads are discarded, so keep only the parser's state.
 		c.parser.SetDataSize(1)
 	}
-	var text strings.Builder
-	text.Grow(len(input))
 	c.parser.SetHandler(ansi.Handler{
 		Print: func(r rune) {
 			c.skipLF = false
 			if !unicode.IsControl(r) {
-				text.WriteRune(r)
+				dst = utf8.AppendRune(dst, r)
 			}
 		},
 		Execute: func(b byte) {
 			switch {
 			case b == '\n' && c.skipLF:
 			case b == '\r' || b == '\n':
-				text.WriteByte('\n')
+				dst = append(dst, '\n')
 			case b == '\t':
-				text.WriteByte(' ')
+				dst = append(dst, ' ')
 			}
 			c.skipLF = b == '\r'
 		},
@@ -232,5 +235,5 @@ func (c *commandLogCleaner) clean(input string) string {
 		c.parser.Advance(input[i])
 	}
 	c.parser.SetHandler(ansi.Handler{})
-	return text.String()
+	return dst
 }

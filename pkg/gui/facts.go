@@ -117,6 +117,71 @@ func (m model) funFact() (fact, bool) {
 	}
 }
 
+type emptyLogKey struct {
+	installedReady   bool
+	installedRequest uint64
+	installedCount   int
+	sizesRequest     uint64
+	sizesCount       int
+	updatedCount     int
+	countsCount      int
+	fact             factKind
+}
+
+type emptyLogCache struct {
+	valid  bool
+	key    emptyLogKey
+	text   string
+	target commands.Entry
+	hasTgt bool
+}
+
+func (m model) currentEmptyLogKey() emptyLogKey {
+	return emptyLogKey{
+		installedReady:   m.installedInventoryReady(),
+		installedRequest: m.pages[installedPage].request,
+		installedCount:   len(m.pages[installedPage].rows),
+		sizesRequest:     m.sizesRequest,
+		sizesCount:       len(m.sizes),
+		updatedCount:     len(m.updated),
+		countsCount:      len(m.installCounts),
+		fact:             m.fact,
+	}
+}
+
+func (m *model) refreshEmptyLogCache() {
+	key := m.currentEmptyLogKey()
+	if m.emptyLogCache.valid && m.emptyLogCache.key == key {
+		return
+	}
+	f, ok := m.funFact()
+	text := m.inventorySummary()
+	if ok {
+		text += "\n\n★ " + strings.ReplaceAll(f.text, "\n", "\n  ")
+	}
+	m.emptyLogCache = emptyLogCache{
+		valid:  true,
+		key:    key,
+		text:   text,
+		target: f.target,
+		hasTgt: ok && f.target.Name != "",
+	}
+}
+
+func (m model) cachedEmptyLog() string {
+	if m.emptyLogCache.valid && m.emptyLogCache.key == m.currentEmptyLogKey() {
+		return m.emptyLogCache.text
+	}
+	return m.emptyLog()
+}
+
+func (m model) cachedFactTarget() (commands.Entry, bool) {
+	if m.emptyLogCache.valid && m.emptyLogCache.key == m.currentEmptyLogKey() {
+		return m.emptyLogCache.target, m.emptyLogCache.hasTgt
+	}
+	return m.factTarget()
+}
+
 // emptyLog is what the Command log shows before any command has run: the inventory, then the session's fun fact.
 func (m model) emptyLog() string {
 	log := m.inventorySummary()

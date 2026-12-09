@@ -2,7 +2,6 @@ package gui
 
 import (
 	"slices"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/MaxTeng1204/lazybrew/pkg/commands"
@@ -18,7 +17,7 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		msg.X < 0 || msg.X >= m.width || msg.Y < 0 || msg.Y >= m.height {
 		return nil
 	}
-	layout := m.layout(len(m.footer()))
+	layout := m.layout(len(m.cachedFooter()))
 	if msg.Y >= 2 && msg.Y < layout.top && m.mode == browseMode {
 		m.gPending = false
 		return m.focusSearchBar()
@@ -110,8 +109,7 @@ func (m *model) handleWheel(msg tea.MouseWheelMsg, l layout) {
 	case inCommand || (inDetails && m.mode == outputMode && !m.commandFocused()):
 		m.output.SetYOffset(m.output.YOffset() + delta)
 	case inDetails && (m.mode == browseMode || m.mode == confirmMode || m.commandFocused()):
-		_, body := m.summary(l.right - 4)
-		lines := strings.Count(body, "\n") + 1
+		_, _, lines := m.renderedSummary(l.right - 4)
 		offset := detailScrollOffset(m.detailOffset, lines, height)
 		m.detailOffset = detailScrollOffset(offset+delta, lines, height)
 	case m.mode == browseMode && msg.X < l.left && msg.Y >= l.top && msg.Y < l.top+l.listHeight && len(m.visible) > 0:

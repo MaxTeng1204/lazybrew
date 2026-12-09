@@ -145,7 +145,7 @@ func (l layout) detailTop() int {
 
 func (m *model) resize(width, height int) {
 	m.width, m.height = width, height
-	layout := m.layout(len(m.footer()))
+	layout := m.layout(len(m.cachedFooter()))
 	listWidth := layout.left - 4
 	m.table.SetWidth(listWidth)
 	columns := m.listColumns()
@@ -411,14 +411,14 @@ func (m model) render() string {
 		width, height := m.sortPopupSize()
 		return m.overlay(m.sortPopup(), width, height)
 	}
-	footer := m.footer()
+	footer := m.cachedFooter()
 	layout := m.layout(len(footer))
 	top := heading.Foreground(m.theme.gold).Render(appHeading)
 
-	detailTitle, detail := m.detailView(layout, layout.detailHeight)
+	detailTitle, detail, detailScroll := m.detailView(layout, layout.detailHeight)
 	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused() && !m.searchFocused()
-	right := m.scrollbar(m.panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused), m.detailScroll(layout))
-	title, log := "Command log", m.emptyLog()
+	right := m.scrollbar(m.panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused), detailScroll)
+	title, log := "Command log", ""
 	var logScroll scroll
 	switch {
 	case m.mode == confirmMode:
@@ -427,6 +427,8 @@ func (m model) render() string {
 	case m.logTitle != "":
 		title += " · " + m.logTitle
 		log, logScroll = m.logView.View(), viewportScroll(m.logView)
+	default:
+		log = m.cachedEmptyLog()
 	}
 	if m.running {
 		title += " · Running"
@@ -466,6 +468,71 @@ func (m model) overlay(popup string, width, height int) string {
 	).Render()
 }
 
+type footerKey struct {
+	mode           mode
+	inputKind      inputKind
+	page           page
+	width, height  int
+	running        bool
+	commandPane    bool
+	emptyLogTitle  bool
+	hasFactTarget  bool
+	hasPageErr     bool
+	installedReady bool
+	selected       bool
+	rowKind        string
+	rowInstalled   bool
+	rowPinned      bool
+	themeVersion   uint64
+}
+
+type footerCache struct {
+	valid bool
+	key   footerKey
+	lines []string
+}
+
+func (m model) currentFooterKey() footerKey {
+	row, selected := m.selected()
+	hasFactTarget := false
+	if m.mode == outputMode && !m.running && m.commandFocused() && m.logTitle == "" {
+		_, hasFactTarget = m.cachedFactTarget()
+	}
+	return footerKey{
+		mode:           m.mode,
+		inputKind:      m.inputKind,
+		page:           m.page,
+		width:          m.width,
+		height:         m.height,
+		running:        m.running,
+		commandPane:    m.commandPane,
+		emptyLogTitle:  m.logTitle == "",
+		hasFactTarget:  hasFactTarget,
+		hasPageErr:     m.pages[m.page].err != nil,
+		installedReady: m.installedInventoryReady(),
+		selected:       selected,
+		rowKind:        row.Kind,
+		rowInstalled:   row.Installed,
+		rowPinned:      row.Pinned,
+		themeVersion:   m.themeVersion,
+	}
+}
+
+func (m *model) refreshFooterCache() {
+	key := m.currentFooterKey()
+	if m.footerCache.valid && m.footerCache.key == key {
+		return
+	}
+	m.footerCache = footerCache{valid: true, key: key, lines: m.footer()}
+}
+
+func (m model) cachedFooter() []string {
+	if m.footerCache.valid && m.footerCache.key == m.currentFooterKey() {
+		return m.footerCache.lines
+	}
+	return m.footer()
+}
+
 func (m model) footer() []string {
 	var keys []shortcut
 	var groups [][]shortcut
@@ -484,8 +551,10 @@ func (m model) footer() []string {
 			keys = []shortcut{{"Enter", "send"}, {"Ctrl+C", "stop"}, {"PgUp/Dn", "scroll"}}
 		} else {
 			keys = []shortcut{{"↑/↓", "scroll"}, {"PgUp/Dn", "page"}, {"h/l", "pane"}, {"Esc", "back"}}
-			if _, jump := m.factTarget(); jump && m.commandFocused() && m.logTitle == "" {
-				keys = []shortcut{{"Enter", "jump to package"}, {"h", "back"}, {"Esc", "close"}}
+			if m.commandFocused() && m.logTitle == "" {
+				if _, jump := m.cachedFactTarget(); jump {
+					keys = []shortcut{{"Enter", "jump to package"}, {"h", "back"}, {"Esc", "close"}}
+				}
 			}
 		}
 	default:
@@ -603,14 +672,84 @@ func (m model) listView() (string, string) {
 	}
 }
 
-func (m model) detailView(l layout, height int) (string, string) {
+type summaryKey struct {
+	selected bool
+	row      commands.Entry
+	width    int
+	page     page
+	updated  int64
+	hasTime  bool
+	invReady bool
+}
+
+type summaryCache struct {
+	valid bool
+	key   summaryKey
+	title string
+	body  string
+	lines int
+}
+
+func (m model) currentSummaryKey(width int) summaryKey {
+	row, selected := m.selected()
+	var updated int64
+	var hasTime bool
+	if selected {
+		updated, hasTime = m.installedTime(row)
+	}
+	return summaryKey{
+		selected: selected,
+		row:      row,
+		width:    width,
+		page:     m.page,
+		updated:  updated,
+		hasTime:  hasTime,
+		invReady: m.installedInventoryReady(),
+	}
+}
+
+func (m *model) refreshSummaryCache(width int) {
+	key := m.currentSummaryKey(width)
+	if m.summaryCache.valid && m.summaryCache.key == key {
+		return
+	}
+	title, body := m.summary(width)
+	m.summaryCache = summaryCache{
+		valid: true,
+		key:   key,
+		title: title,
+		body:  body,
+		lines: strings.Count(body, "\n") + 1,
+	}
+}
+
+func (m model) renderedSummary(width int) (title, body string, lines int) {
+	if m.summaryCache.valid && m.summaryCache.key == m.currentSummaryKey(width) {
+		return m.summaryCache.title, m.summaryCache.body, m.summaryCache.lines
+	}
+	title, body = m.summary(width)
+	return title, body, strings.Count(body, "\n") + 1
+}
+
+func skipLines(s string, offset int) string {
+	for offset > 0 {
+		i := strings.IndexByte(s, '\n')
+		if i < 0 {
+			return ""
+		}
+		s = s[i+1:]
+		offset--
+	}
+	return s
+}
+
+func (m model) detailView(l layout, height int) (string, string, scroll) {
 	width := l.right - 4
 	switch {
 	case m.mode == browseMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused():
-		title, body := m.summary(width)
-		lines := strings.Split(body, "\n")
-		offset := detailScrollOffset(m.detailOffset, len(lines), height)
-		return title, strings.Join(lines[offset:], "\n")
+		title, body, lines := m.renderedSummary(width)
+		offset := detailScrollOffset(m.detailOffset, lines, height)
+		return title, skipLines(body, offset), scroll{total: lines, offset: offset, visible: height - 2}
 	case m.mode == inputMode:
 		var title string
 		switch m.inputKind {
@@ -619,9 +758,9 @@ func (m model) detailView(l layout, height int) (string, string) {
 		default:
 			title = m.pending.label
 		}
-		return title, m.input.View() + "\n" + lipgloss.Wrap(m.inputError, width, "")
+		return title, m.input.View() + "\n" + lipgloss.Wrap(m.inputError, width, ""), scroll{}
 	default:
-		return fmt.Sprintf("%s · %d%%", m.outputTitle, int(m.output.ScrollPercent()*100)), m.output.View()
+		return fmt.Sprintf("%s · %d%%", m.outputTitle, int(m.output.ScrollPercent()*100)), m.output.View(), viewportScroll(m.output)
 	}
 }
 
@@ -664,20 +803,23 @@ func (m model) summary(width int) (string, string) {
 			[2]string{"Build deps", strings.Join(details.BuildDependencies, ", ")},
 		)
 	}
-	fields = slices.DeleteFunc(fields, func(f [2]string) bool {
-		f[1] = strings.TrimSpace(commands.PlainOutput(f[1]))
-		return f[1] == ""
-	})
-	labelWidth := 0
+	n, labelWidth := 0, 0
 	for _, f := range fields {
+		f[1] = strings.TrimSpace(commands.PlainOutput(f[1]))
+		if f[1] == "" {
+			continue
+		}
+		fields[n] = f
+		n++
 		labelWidth = max(labelWidth, len(f[0]))
 	}
+	fields = fields[:n]
 	if len(fields) > 0 {
 		lines = append(lines, "")
 	}
 	for _, f := range fields {
 		// Continuation lines hang under the value, not under the label.
-		value := lipgloss.Wrap(strings.TrimSpace(commands.PlainOutput(f[1])), max(width-labelWidth-2, 8), "")
+		value := lipgloss.Wrap(f[1], max(width-labelWidth-2, 8), "")
 		value = strings.ReplaceAll(value, "\n", "\n"+strings.Repeat(" ", labelWidth+2))
 		lines = append(lines, fmt.Sprintf("%-*s  %s", labelWidth, f[0], value))
 	}
@@ -754,20 +896,6 @@ type scroll struct {
 
 func viewportScroll(v viewport.Model) scroll {
 	return scroll{total: v.TotalLineCount(), offset: v.YOffset(), visible: v.VisibleLineCount()}
-}
-
-// detailScroll mirrors the choice detailView makes between the summary and the output viewport.
-func (m model) detailScroll(l layout) scroll {
-	switch {
-	case m.mode == browseMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused():
-		_, body := m.summary(l.right - 4)
-		lines := strings.Count(body, "\n") + 1
-		return scroll{total: lines, offset: detailScrollOffset(m.detailOffset, lines, l.detailHeight), visible: l.detailHeight - 2}
-	case m.mode == inputMode:
-		return scroll{}
-	default:
-		return viewportScroll(m.output)
-	}
 }
 
 // scrollbar draws a rail and thumb over the right border of a rendered panel when its content does not fit.
