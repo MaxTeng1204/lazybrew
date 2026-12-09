@@ -63,7 +63,7 @@ const helpText = `Navigate
   Left click           Focus search, switch tabs, select rows, or focus a pane
   Mouse wheel          Scroll the list, details, or command output under the pointer
   Ctrl+O               Focus Details
-  o                    Focus the command log
+  o                    Focus the command log (Enter jumps to its fun fact's package)
   /                    Search Discover or filter the current list
   S                    Sort packages by name, type, installs, size, or update date
   H                    Open the selected package’s homepage
@@ -418,7 +418,7 @@ func (m model) render() string {
 	detailTitle, detail := m.detailView(layout, layout.detailHeight)
 	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused() && !m.searchFocused()
 	right := m.scrollbar(m.panel(detailTitle, detail, layout.right, layout.detailHeight, detailFocused), m.detailScroll(layout))
-	title, log := "Command log", m.inventorySummary()
+	title, log := "Command log", m.emptyLog()
 	var logScroll scroll
 	switch {
 	case m.mode == confirmMode:
@@ -484,6 +484,9 @@ func (m model) footer() []string {
 			keys = []shortcut{{"Enter", "send"}, {"Ctrl+C", "stop"}, {"PgUp/Dn", "scroll"}}
 		} else {
 			keys = []shortcut{{"↑/↓", "scroll"}, {"PgUp/Dn", "page"}, {"h/l", "pane"}, {"Esc", "back"}}
+			if _, jump := m.factTarget(); jump && m.commandFocused() && m.logTitle == "" {
+				keys = []shortcut{{"Enter", "jump to package"}, {"h", "back"}, {"Esc", "close"}}
+			}
 		}
 	default:
 		for _, action := range m.actions() {

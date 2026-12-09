@@ -135,7 +135,8 @@ type model struct {
 	theme                 palette
 	boot                  bootState
 	brew                  string
-	opener                string // opens links; open on macOS
+	opener                string   // opens links; open on macOS
+	fact                  factKind // this session's fun fact
 	width, height         int
 	page                  page
 	pages                 [pageCount]pageState
@@ -183,7 +184,7 @@ type model struct {
 
 func NewModel(brew string) model {
 	m := model{
-		brew: brew, opener: "open", width: 80, height: 24,
+		brew: brew, opener: "open", fact: randomFactKind(), width: 80, height: 24,
 		table: table.New(table.WithFocused(true)),
 		input: textinput.New(), output: viewport.New(), logView: viewport.New(),
 	}
@@ -501,7 +502,8 @@ func (m model) commandFocused() bool {
 }
 
 func (m *model) focusCommandLog() {
-	if m.logTitle != "" {
+	_, hasFact := m.factTarget()
+	if m.logTitle != "" || hasFact {
 		m.mode, m.commandPane = outputMode, true
 	}
 }
@@ -941,6 +943,10 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		case "l", "right":
 			if m.focusedDetails() {
 				m.focusCommandLog()
+			}
+		case "enter":
+			if m.mode == outputMode && m.commandFocused() && m.logTitle == "" {
+				m.jumpToFact()
 			}
 		case "?":
 			if m.mode == helpMode {

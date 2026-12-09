@@ -52,8 +52,8 @@ func TestStartupScreenShowsStepProgress(t *testing.T) {
 			}
 		}
 		bootLine(t, m, "Loading...")
-		if size.Width >= 47 {
-			bootLine(t, m, "█████")
+		if size.Width >= ansi.StringWidth(bootArt[0])+2 {
+			bootLine(t, m, "/_____/_/  |_/____//_/_____/_/ |_/_____/  |__/|__/")
 		} else {
 			bootLine(t, m, "LAZYBREW")
 		}
