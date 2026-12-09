@@ -35,6 +35,7 @@ Press **?** in the app for every shortcut. The main ones:
 | **Enter** | Package info; again for Homebrew’s full `brew info` |
 | **d** / **D** | Dependency tree / installed dependents of a formula |
 | **S** | Sort popup |
+| **H** / **B** | Open the package’s homepage / its page on formulae.brew.sh (a tap package opens the tap’s GitHub repo) |
 | **Ctrl+O** / **o** | Focus Details / Command log |
 | **Ctrl+R** | Reload the current tab |
 | **Ctrl+C** | Interrupt a running command; again to force-stop it |

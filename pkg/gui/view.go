@@ -66,6 +66,8 @@ const helpText = `Navigate
   o                    Focus the command log (Enter jumps to its fun fact's package)
   /                    Search Discover or filter the current list
   S                    Sort packages by name, type, installs, size, or update date
+  H                    Open the selected package’s homepage
+  B                    Open the selected package’s page on formulae.brew.sh
   Ctrl+F               Focus the Homebrew search bar from any tab
   Enter / Tab          Return to the list while searching
   Esc                  Clear the search or filter while editing
