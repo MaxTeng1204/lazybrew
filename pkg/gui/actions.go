@@ -39,6 +39,7 @@ type action struct {
 	label   string
 	args    []string
 	confirm bool
+	direct  bool // changes Homebrew state but runs without confirmation
 	input   inputKind
 }
 
@@ -55,7 +56,9 @@ func change(key, hint, label string, args ...string) action {
 // direct changes Homebrew state but runs at once, without the confirmation change asks for.
 // It is only for upgrading one package: the command still shows in the Command log and Ctrl+C stops it.
 func direct(key, hint, label string, args ...string) action {
-	return inspect(key, hint, label, args...)
+	a := inspect(key, hint, label, args...)
+	a.direct = true
+	return a
 }
 
 func prompt(a action, kind inputKind) action {

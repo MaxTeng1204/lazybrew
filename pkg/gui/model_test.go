@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -355,5 +356,46 @@ func TestOnlySinglePackageUpgradeSkipsConfirmation(t *testing.T) {
 		if len(a.args) > 0 && a.args[0] == "upgrade" && len(a.args) == 1 && !a.confirm {
 			t.Error("Upgrade all must keep its confirmation")
 		}
+	}
+}
+
+func TestFinishedUpgradeReturnsFocusToTheListAndRefreshes(t *testing.T) {
+	upgrade := packageActions(commands.Entry{Name: "git", Kind: commands.Formula, Installed: true})[3]
+	if upgrade.args[0] != "upgrade" || !upgrade.direct {
+		t.Fatalf("expected the upgrade action, got %+v", upgrade)
+	}
+	for _, test := range []struct {
+		name     string
+		err      error
+		wantMode mode
+	}{
+		{"success", nil, browseMode},
+		{"failure stays in the log", errors.New("exit status 1"), outputMode},
+	} {
+		m := newTestModel("/unused/brew")
+		m = updateModel(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+		m = updateModel(m, pageLoaded{page: installedPage, request: m.pages[installedPage].request, rows: []commands.Entry{{Name: "git", Kind: commands.Formula, Installed: true}}})
+		m.runCommand(upgrade)
+		before := m.pages[installedPage].request
+		m = updateModel(m, commandFinished{args: upgrade.args, err: test.err})
+		if m.mode != test.wantMode {
+			t.Errorf("%s: mode = %v, want %v", test.name, m.mode, test.wantMode)
+		}
+		if m.pages[installedPage].request == before {
+			t.Errorf("%s: the installed list should reload after an upgrade", test.name)
+		}
+		if test.err == nil && !m.searchFocused() && m.commandFocused() {
+			t.Errorf("%s: the log should not keep focus", test.name)
+		}
+	}
+}
+
+func TestFinishedPreviewKeepsFocusInTheLog(t *testing.T) {
+	m := newTestModel("/unused/brew")
+	m = updateModel(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.runCommand(inspect("v", "preview", "Preview all upgrades", "upgrade", "--dry-run"))
+	m = updateModel(m, commandFinished{args: []string{"upgrade", "--dry-run"}})
+	if m.mode != outputMode {
+		t.Fatalf("a preview's output should stay on screen, mode = %v", m.mode)
 	}
 }
