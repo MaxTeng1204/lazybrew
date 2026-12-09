@@ -18,11 +18,10 @@ const (
 	bootHomebrew bootStep = iota
 	bootTheme
 	bootInstalled
-	bootAnalytics
 	bootStepCount
 )
 
-var bootStepNames = [...]string{"Locate Homebrew", "Detect terminal colors", "Read installed packages", "Load install analytics"}
+var bootStepNames = [...]string{"Locate Homebrew", "Detect terminal colors", "Read installed packages"}
 
 type bootStatus int
 
@@ -35,18 +34,15 @@ const (
 const (
 	// Some terminals never answer the background color query.
 	bootThemeTimeout = time.Second
-	// Keep the finished checklist visible long enough to read.
-	bootCompletedHold = 500 * time.Millisecond
 )
 
 type bootState struct {
-	active, finishing bool
-	steps             [bootStepCount]bootStatus
-	spinner           spinner.Model
+	active  bool
+	steps   [bootStepCount]bootStatus
+	spinner spinner.Model
 }
 
 type bootThemeExpired struct{}
-type bootFinished struct{}
 
 func newBootState() bootState {
 	b := bootState{active: true, spinner: spinner.New(spinner.WithSpinner(spinner.Dot))}
@@ -75,13 +71,11 @@ func (b bootState) completed() int {
 	return count
 }
 
-// advance schedules dismissal once every step has finished.
-func (b *bootState) advance() tea.Cmd {
-	if !b.active || b.finishing || b.completed() < int(bootStepCount) {
-		return nil
+// advance dismisses the startup screen as soon as every required step has finished.
+func (b *bootState) advance() {
+	if b.active && b.completed() >= int(bootStepCount) {
+		b.active = false
 	}
-	b.finishing = true
-	return tea.Tick(bootCompletedHold, func(time.Time) tea.Msg { return bootFinished{} })
 }
 
 func (m *model) bootKey(msg tea.KeyPressMsg) tea.Cmd {

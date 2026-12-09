@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func fakeBrewB(tb testing.TB, body string) string {
@@ -174,6 +175,69 @@ func BenchmarkInstalledSizesAndTimes(b *testing.B) {
 		sizes, err := InstalledSizes(context.Background(), brew)
 		if err != nil || len(sizes) != 80 {
 			b.Fatalf("sizes=%d err=%v", len(sizes), err)
+		}
+	}
+}
+
+func BenchmarkInstalledSizesAndTimesSharedRoots(b *testing.B) {
+	root := b.TempDir()
+	cellar, caskroom := filepath.Join(root, "Cellar"), filepath.Join(root, "Caskroom")
+	for i := range 60 {
+		dir := filepath.Join(cellar, fmt.Sprintf("pkg-%03d", i), "1.0.0")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			b.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "INSTALL_RECEIPT.json"), []byte(`{"time":1700000000}`), 0o600); err != nil {
+			b.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "bin"), make([]byte, 8*1024), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for i := range 20 {
+		meta := filepath.Join(caskroom, fmt.Sprintf("app-%03d", i), ".metadata")
+		if err := os.MkdirAll(meta, 0o700); err != nil {
+			b.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(meta, "INSTALL_RECEIPT.json"), []byte(`{"time":1700000000}`), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	brew := fakeBrewB(b, fmt.Sprintf(`case "$1" in --cellar) echo '%s';; --caskroom) echo '%s';; *) exit 2;; esac`, cellar, caskroom))
+	roots, err := ReadBrewRoots(context.Background(), brew)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		times, err := InstalledTimesAt(roots)
+		if err != nil || len(times) != 80 {
+			b.Fatalf("times=%d err=%v", len(times), err)
+		}
+		sizes, err := InstalledSizesAt(context.Background(), roots)
+		if err != nil || len(sizes) != 80 {
+			b.Fatalf("sizes=%d err=%v", len(sizes), err)
+		}
+	}
+}
+
+func BenchmarkReadInstallCountsCached(b *testing.B) {
+	counts := make(InstallCounts, 4500)
+	for i := range 3000 {
+		counts[fmt.Sprintf("Formula/pkg-%04d", i)] = uint64(3000 - i)
+	}
+	for i := range 1500 {
+		counts[fmt.Sprintf("Cask/app-%04d", i)] = uint64(1500 - i)
+	}
+	cachePath := filepath.Join(b.TempDir(), "analytics.json")
+	saveAnalyticsCache(cachePath, counts)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		got, err := readInstallCountsCached(context.Background(), "http://unused/", cachePath, time.Hour, false)
+		if err != nil || len(got) != 4500 {
+			b.Fatalf("counts=%d err=%v", len(got), err)
 		}
 	}
 }

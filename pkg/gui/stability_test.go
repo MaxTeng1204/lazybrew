@@ -53,13 +53,9 @@ func TestNewDiscoverSearchCancelsTheOldOne(t *testing.T) {
 	}
 }
 
-func TestAnalyticsFailureIsShownAndRetriedWithCtrlR(t *testing.T) {
-	m := NewModel("/unused/brew")
+func TestAnalyticsFailureIsRetriedWithCtrlR(t *testing.T) {
+	m := newTestModel("/unused/brew")
 	m = updateModel(m, installCountsLoaded{err: errors.New("offline")})
-	if line := bootLine(t, m, "Load install analytics"); !strings.Contains(line, "Failed") {
-		t.Fatalf("analytics step = %q", line)
-	}
-	m.boot.active = false
 	m.page = discoverPage
 	if _, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}); cmd == nil {
 		t.Fatal("Ctrl+R should reload Discover")
