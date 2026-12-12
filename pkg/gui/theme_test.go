@@ -21,11 +21,13 @@ func TestThemesAndLightDarkAdaptation(t *testing.T) {
 		background color.Color
 		accent     string
 		border     string
+		gold       string
+		selectedFg string
 		reverse    bool
 	}{
-		{name: "tokyo-night-unknown-background", id: themeTokyoNight, accent: "#7aa2f7", border: "#565f89"},
-		{name: "tokyo-night-dark", id: themeTokyoNight, background: color.Black, accent: "#7aa2f7", border: "#565f89"},
-		{name: "tokyo-night-light", id: themeTokyoNight, background: color.White, accent: "#2e7de9", border: "#8990b3"},
+		{name: "tokyo-night-unknown-background", id: themeTokyoNight, accent: "#7aa2f7", border: "#858ebc"},
+		{name: "tokyo-night-dark", id: themeTokyoNight, background: lipgloss.Color("#1a1b26"), accent: "#7aa2f7", border: "#858ebc", gold: "#e0af68", selectedFg: "#1a1b26"},
+		{name: "tokyo-night-light", id: themeTokyoNight, background: lipgloss.Color("#e1e2e7"), accent: "#3456aa", border: "#535c81", gold: "#7b5b2b", selectedFg: "#e1e2e7"},
 		{name: "catppuccin-mocha", id: themeCatppuccin, background: color.Black, accent: "#cba6f7", border: "#6c7086"},
 		{name: "catppuccin-latte", id: themeCatppuccin, background: color.White, accent: "#8839ef", border: "#9ca0b0"},
 		{name: "nord-dark", id: themeNord, background: color.Black, accent: "#88c0d0", border: "#4c566a"},
@@ -62,6 +64,12 @@ func TestThemesAndLightDarkAdaptation(t *testing.T) {
 				}
 				if m.theme.accent != lipgloss.Color(tc.accent) || m.theme.border != lipgloss.Color(tc.border) {
 					t.Fatalf("palette mismatch: got accent=%v border=%v", m.theme.accent, m.theme.border)
+				}
+				if tc.gold != "" && m.theme.gold != lipgloss.Color(tc.gold) {
+					t.Errorf("gold accent = %v, want %s", m.theme.gold, tc.gold)
+				}
+				if tc.selectedFg != "" && cursor.GetForeground() != lipgloss.Color(tc.selectedFg) {
+					t.Errorf("selected row foreground = %v, want %s", cursor.GetForeground(), tc.selectedFg)
 				}
 				if tc.reverse {
 					if !cursor.GetBold() || !cursor.GetReverse() || cursor.GetForeground() != (lipgloss.NoColor{}) || cursor.GetBackground() != (lipgloss.NoColor{}) {

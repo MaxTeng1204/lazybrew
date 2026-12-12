@@ -65,8 +65,8 @@ var themeSpecs = [themeCount]themeSpec{
 	themeTokyoNight: {
 		id:    "tokyo-night",
 		name:  "Tokyo Night",
-		dark:  func() palette { return makePalette("#7aa2f7", "#e0af68", "#565f89", "#1a1b26") },
-		light: func() palette { return makePalette("#2e7de9", "#8c6c3e", "#8990b3", "#e1e2e7") },
+		dark:  func() palette { return makePalette("#7aa2f7", "#e0af68", "#858ebc", "#1a1b26") },
+		light: func() palette { return makePalette("#3456aa", "#7b5b2b", "#535c81", "#e1e2e7") },
 	},
 	themeCatppuccin: {
 		id:    "catppuccin",
