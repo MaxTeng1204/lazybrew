@@ -23,14 +23,16 @@ func TestThemesAndLightDarkAdaptation(t *testing.T) {
 		border     string
 		reverse    bool
 	}{
-		{name: "tokyo-night-default", id: themeTokyoNight, accent: "#7aa2f7", border: "#565f89"},
+		{name: "tokyo-night-unknown-background", id: themeTokyoNight, accent: "#7aa2f7", border: "#565f89"},
 		{name: "tokyo-night-dark", id: themeTokyoNight, background: color.Black, accent: "#7aa2f7", border: "#565f89"},
 		{name: "tokyo-night-light", id: themeTokyoNight, background: color.White, accent: "#2e7de9", border: "#8990b3"},
 		{name: "catppuccin-mocha", id: themeCatppuccin, background: color.Black, accent: "#cba6f7", border: "#6c7086"},
 		{name: "catppuccin-latte", id: themeCatppuccin, background: color.White, accent: "#8839ef", border: "#9ca0b0"},
 		{name: "nord-dark", id: themeNord, background: color.Black, accent: "#88c0d0", border: "#4c566a"},
 		{name: "gruvbox-dark", id: themeGruvbox, background: color.Black, accent: "#83a598", border: "#665c54"},
-		{name: "terminal", id: themeTerminal, background: color.Black, accent: "4", border: "8", reverse: true},
+		{name: "terminal-default", id: themeTerminal, accent: "4", border: "8", reverse: true},
+		{name: "terminal-dark", id: themeTerminal, background: color.Black, accent: "4", border: "8", reverse: true},
+		{name: "terminal-light", id: themeTerminal, background: color.White, accent: "4", border: "8", reverse: true},
 	} {
 		for _, size := range [][2]int{{44, 14}, {100, 30}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", tc.name, size[0], size[1]), func(t *testing.T) {
@@ -62,8 +64,11 @@ func TestThemesAndLightDarkAdaptation(t *testing.T) {
 					t.Fatalf("palette mismatch: got accent=%v border=%v", m.theme.accent, m.theme.border)
 				}
 				if tc.reverse {
-					if !cursor.GetReverse() {
-						t.Fatal("terminal theme should reverse the selected row")
+					if !cursor.GetBold() || !cursor.GetReverse() || cursor.GetForeground() != (lipgloss.NoColor{}) || cursor.GetBackground() != (lipgloss.NoColor{}) {
+						t.Fatal("terminal theme should select the row with bold reverse and default colors")
+					}
+					if m.theme.gold != lipgloss.Color("3") {
+						t.Fatalf("terminal theme gold = %v, want ANSI yellow", m.theme.gold)
 					}
 				} else if cursor.GetBackground() != m.theme.accent {
 					t.Fatal("selected row should use the theme accent as background")
@@ -91,13 +96,12 @@ func TestThemesAndLightDarkAdaptation(t *testing.T) {
 
 func TestThemePickerPreviewApplyAndCancel(t *testing.T) {
 	m := goldenModel(t, 100, 24)
-	if m.themeID != themeTokyoNight {
-		t.Fatalf("default theme = %v, want Tokyo Night", m.themeID)
+	if m.themeID != themeTerminal {
+		t.Fatalf("default theme = %v, want Terminal", m.themeID)
 	}
 
-	// Open picker with T, arrow down to preview Catppuccin, then cancel with Esc to restore Tokyo Night.
 	m = updateModel(m, tea.KeyPressMsg{Code: 'T', Text: "T"})
-	if m.mode != themeMode || m.themeCursor != int(themeTokyoNight) {
+	if m.mode != themeMode || m.themeCursor != 0 {
 		t.Fatalf("T should open the theme picker on the active theme: mode=%v cursor=%d", m.mode, m.themeCursor)
 	}
 	screen := m.render()
@@ -105,25 +109,24 @@ func TestThemePickerPreviewApplyAndCancel(t *testing.T) {
 		t.Fatalf("theme picker rendered %dx%d, want 100x24", w, h)
 	}
 	plain := ansi.Strip(screen)
-	if !strings.Contains(plain, "Tokyo Night") || !strings.Contains(plain, "Catppuccin") {
+	if !strings.Contains(plain, "1 ● Terminal") || !strings.Contains(plain, "2   Tokyo Night") || !strings.Contains(plain, "3   Catppuccin") {
 		t.Fatalf("theme picker missing expected presets:\n%s", plain)
 	}
 
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyDown})
-	if m.themeID != themeCatppuccin {
-		t.Fatalf("moving in the picker should live-preview Catppuccin, got %v", m.themeID)
+	if m.themeID != themeTokyoNight {
+		t.Fatalf("moving in the picker should live-preview Tokyo Night, got %v", m.themeID)
 	}
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.mode != browseMode || m.themeID != themeTokyoNight {
+	if m.mode != browseMode || m.themeID != themeTerminal {
 		t.Fatalf("Esc should cancel and restore previous theme: mode=%v theme=%v", m.mode, m.themeID)
 	}
 
-	// Select Catppuccin with number key '2' and confirm it applies and returns a save command.
 	m = updateModel(m, tea.KeyPressMsg{Code: 'T', Text: "T"})
-	next, cmd := m.Update(tea.KeyPressMsg{Code: '2', Text: "2"})
+	next, cmd := m.Update(tea.KeyPressMsg{Code: '3', Text: "3"})
 	m = next.(model)
 	if m.mode != browseMode || m.themeID != themeCatppuccin || cmd == nil || !strings.Contains(m.notice, "Catppuccin") {
-		t.Fatalf("picking 2 should apply Catppuccin and schedule save: mode=%v theme=%v notice=%q", m.mode, m.themeID, m.notice)
+		t.Fatalf("picking 3 should apply Catppuccin and schedule save: mode=%v theme=%v notice=%q", m.mode, m.themeID, m.notice)
 	}
 
 	// Click outside cancels; click on row applies.
@@ -137,7 +140,7 @@ func TestThemePickerPreviewApplyAndCancel(t *testing.T) {
 	m = updateModel(m, tea.KeyPressMsg{Code: 'T', Text: "T"})
 	width, height := m.themePopupSize()
 	x, y := (m.width-width)/2, (m.height-height)/2
-	m = click(m, x+3, y+1+int(themeGruvbox))
+	m = click(m, x+3, y+5)
 	if m.mode != browseMode || m.themeID != themeGruvbox {
 		t.Fatalf("clicking Gruvbox row should apply it: mode=%v theme=%v", m.mode, m.themeID)
 	}
@@ -145,8 +148,10 @@ func TestThemePickerPreviewApplyAndCancel(t *testing.T) {
 
 func TestThemePersistenceRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lazybrew", "theme")
-	if _, ok := loadThemeFrom(path); ok {
-		t.Fatal("missing theme file should not report ok")
+	for _, missing := range []string{"", path} {
+		if id, ok := loadThemeFrom(missing); id != themeTerminal || ok {
+			t.Fatalf("missing theme config returned %v, %v; want Terminal, false", id, ok)
+		}
 	}
 	saveThemeTo(path, themeCatppuccin)
 	if id, ok := loadThemeFrom(path); !ok || id != themeCatppuccin {
@@ -155,8 +160,8 @@ func TestThemePersistenceRoundTrip(t *testing.T) {
 	if err := os.WriteFile(path, []byte("unknown-theme\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := loadThemeFrom(path); ok {
-		t.Fatal("unknown theme name should be ignored")
+	if id, ok := loadThemeFrom(path); id != themeTerminal || ok {
+		t.Fatalf("unknown theme name returned %v, %v; want Terminal, false", id, ok)
 	}
 
 	m := newTestModel("/unused/brew")

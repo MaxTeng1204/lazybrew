@@ -15,11 +15,11 @@ import (
 type themeID int
 
 const (
-	themeTokyoNight themeID = iota
+	themeTerminal themeID = iota
+	themeTokyoNight
 	themeCatppuccin
 	themeNord
 	themeGruvbox
-	themeTerminal
 	themeCount
 )
 
@@ -35,7 +35,7 @@ func (p palette) highlight() lipgloss.Style {
 type themeSpec struct {
 	id   string
 	name string
-	// light is used only when the terminal explicitly reports a light background.
+	// An optional light palette overrides dark on a reported light background.
 	dark, light func() palette
 }
 
@@ -50,6 +50,18 @@ func makePalette(accent, gold, border, selectedFg string) palette {
 }
 
 var themeSpecs = [themeCount]themeSpec{
+	themeTerminal: {
+		id:   "terminal",
+		name: "Terminal",
+		dark: func() palette {
+			return palette{
+				accent:   lipgloss.Color("4"),
+				gold:     lipgloss.Color("3"),
+				border:   lipgloss.Color("8"),
+				selected: heading.Reverse(true),
+			}
+		},
+	},
 	themeTokyoNight: {
 		id:    "tokyo-night",
 		name:  "Tokyo Night",
@@ -74,34 +86,14 @@ var themeSpecs = [themeCount]themeSpec{
 		dark:  func() palette { return makePalette("#83a598", "#fabd2f", "#665c54", "#282828") },
 		light: func() palette { return makePalette("#076678", "#b57614", "#928374", "#fbf1c7") },
 	},
-	themeTerminal: {
-		id:   "terminal",
-		name: "Terminal",
-		dark: func() palette {
-			return palette{
-				accent:   lipgloss.Color("4"),
-				gold:     lipgloss.Color("3"),
-				border:   lipgloss.Color("8"),
-				selected: heading.Reverse(true),
-			}
-		},
-		light: func() palette {
-			return palette{
-				accent:   lipgloss.Color("4"),
-				gold:     lipgloss.Color("3"),
-				border:   lipgloss.Color("8"),
-				selected: heading.Reverse(true),
-			}
-		},
-	},
 }
 
 func themePalette(id themeID, background tea.BackgroundColorMsg) palette {
 	if id < 0 || id >= themeCount {
-		id = themeTokyoNight
+		id = themeTerminal
 	}
 	spec := themeSpecs[id]
-	if background.Color != nil && !background.IsDark() {
+	if spec.light != nil && background.Color != nil && !background.IsDark() {
 		return spec.light()
 	}
 	return spec.dark()
@@ -114,7 +106,7 @@ func parseThemeID(name string) (themeID, bool) {
 			return themeID(id), true
 		}
 	}
-	return themeTokyoNight, false
+	return themeTerminal, false
 }
 
 type savedThemeLoaded struct {
@@ -132,11 +124,11 @@ func themeConfigPath() string {
 
 func loadThemeFrom(path string) (themeID, bool) {
 	if path == "" {
-		return themeTokyoNight, false
+		return themeTerminal, false
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return themeTokyoNight, false
+		return themeTerminal, false
 	}
 	return parseThemeID(string(raw))
 }

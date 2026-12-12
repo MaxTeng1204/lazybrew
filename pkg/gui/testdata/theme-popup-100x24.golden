@@ -6,11 +6,11 @@
 ╭─ Installed · 3 ────────────────────────────────────────────────╮╭─ Details ──────────────────────╮
 │   Package               Updated         Version           Size ││ git                            █
 │  git                   2023╭─ Theme ──────────────────────────────╮stributed revision control   █
-│  ripgrep               2023│ 1 ● Tokyo Night                   ■■ │stem                         ░
-│  rectangle             N/A │ 2   Catppuccin                    ■■ │                             ░
-│                             │ 3   Nord                          ■■ │nd        Formula · pinned   ░
-│                             │ 4   Gruvbox                       ■■ │ason      Installed by       ░
-│                             │ 5   Terminal                      ■■ │─────────────────────────────╯
+│  ripgrep               2023│ 1 ● Terminal                      ■■ │stem                         ░
+│  rectangle             N/A │ 2   Tokyo Night                   ■■ │                             ░
+│                             │ 3   Catppuccin                    ■■ │nd        Formula · pinned   ░
+│                             │ 4   Nord                          ■■ │ason      Installed by       ░
+│                             │ 5   Gruvbox                       ■■ │─────────────────────────────╯
 │                             │                                      │ommand log ──────────────────╮
 │                             │ Enter apply · Esc/q/T cancel         │Formulae (incl. 1 deps) ins… │
 │                             ╰──────────────────────────────────────╯Cask installed taking 12.0 … │
