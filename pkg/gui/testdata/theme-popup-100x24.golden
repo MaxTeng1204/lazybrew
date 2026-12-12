@@ -4,14 +4,14 @@
 │ / Search packages                                                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Installed · 3 ────────────────────────────────────────────────╮╭─ Details ──────────────────────╮
-│   Package               Updated         Version           Size ││ git                            █
-│  git                   2023╭─ Theme ──────────────────────────────╮stributed revision control   █
-│  ripgrep               2023│ 1 ● Terminal                      ■■ │stem                         ░
-│  rectangle             N/A │ 2   Tokyo Night                   ■■ │                             ░
-│                             │ 3   Catppuccin                    ■■ │nd        Formula · pinned   ░
-│                             │ 4   Nord                          ■■ │ason      Installed by       ░
-│                             │ 5   Gruvbox                       ■■ │─────────────────────────────╯
-│                             │ 6   Dracula                       ■■ │ommand log ──────────────────╮
+│   Package               Upda╭─ Theme ──────────────────────────────╮t                            █
+│  git                   2023│ 1 ● Terminal                      ■■ │stributed revision control   █
+│  ripgrep               2023│ 2   Tokyo Night                   ■■ │stem                         ░
+│  rectangle             N/A │ 3   Catppuccin                    ■■ │                             ░
+│                             │ 4   Nord                          ■■ │nd        Formula · pinned   ░
+│                             │ 5   Gruvbox                       ■■ │ason      Installed by       ░
+│                             │ 6   Dracula                       ■■ │─────────────────────────────╯
+│                             │ 7   Kanagawa                      ■■ │ommand log ──────────────────╮
 │                             │                                      │Formulae (incl. 1 deps) ins… │
 │                             │ Enter apply · Esc/q/T cancel         │Cask installed taking 12.0 … │
 │                             ╰──────────────────────────────────────╯                             │

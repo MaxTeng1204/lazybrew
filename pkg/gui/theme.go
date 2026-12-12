@@ -21,6 +21,7 @@ const (
 	themeNord
 	themeGruvbox
 	themeDracula
+	themeKanagawa
 	themeCount
 )
 
@@ -93,6 +94,12 @@ var themeSpecs = [themeCount]themeSpec{
 		// Lighten Dracula's comment color for readable hints and placeholders.
 		dark:  func() palette { return makePalette("#bd93f9", "#f1fa8c", "#8292c4", "#282a36") },
 		light: func() palette { return makePalette("#644ac9", "#846e15", "#6c664b", "#fffbeb") },
+	},
+	themeKanagawa: {
+		id:    "kanagawa",
+		name:  "Kanagawa",
+		dark:  func() palette { return makePalette("#7e9cd8", "#e6c384", "#938aa9", "#1f1f28") },
+		light: func() palette { return makePalette("#4d699b", "#836f4a", "#545464", "#f2ecbc") },
 	},
 }
 
