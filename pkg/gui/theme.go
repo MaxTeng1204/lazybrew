@@ -20,6 +20,7 @@ const (
 	themeCatppuccin
 	themeNord
 	themeGruvbox
+	themeDracula
 	themeCount
 )
 
@@ -85,6 +86,13 @@ var themeSpecs = [themeCount]themeSpec{
 		name:  "Gruvbox",
 		dark:  func() palette { return makePalette("#8ec07c", "#fabd2f", "#a89984", "#282828") },
 		light: func() palette { return makePalette("#076678", "#8f3f00", "#665c54", "#fbf1c7") },
+	},
+	themeDracula: {
+		id:   "dracula",
+		name: "Dracula",
+		// Lighten Dracula's comment color for readable hints and placeholders.
+		dark:  func() palette { return makePalette("#bd93f9", "#f1fa8c", "#8292c4", "#282a36") },
+		light: func() palette { return makePalette("#644ac9", "#846e15", "#6c664b", "#fffbeb") },
 	},
 }
 

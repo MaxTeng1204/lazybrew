@@ -11,10 +11,10 @@
 │                             │ 3   Catppuccin                    ■■ │nd        Formula · pinned   ░
 │                             │ 4   Nord                          ■■ │ason      Installed by       ░
 │                             │ 5   Gruvbox                       ■■ │─────────────────────────────╯
-│                             │                                      │ommand log ──────────────────╮
-│                             │ Enter apply · Esc/q/T cancel         │Formulae (incl. 1 deps) ins… │
-│                             ╰──────────────────────────────────────╯Cask installed taking 12.0 … │
-│                                                                ││                                │
+│                             │ 6   Dracula                       ■■ │ommand log ──────────────────╮
+│                             │                                      │Formulae (incl. 1 deps) ins… │
+│                             │ Enter apply · Esc/q/T cancel         │Cask installed taking 12.0 … │
+│                             ╰──────────────────────────────────────╯                             │
 │                                                                ││ ★ Biggest: git · 50.0 MiB (73… │
 │                                                                ││                                │
 │                                                                ││                                │
