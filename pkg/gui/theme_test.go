@@ -41,6 +41,8 @@ func TestThemesAndLightDarkAdaptation(t *testing.T) {
 		{name: "dracula-light", id: themeDracula, background: lipgloss.Color("#fffbeb"), accent: "#644ac9", border: "#6c664b", selectedFg: "#fffbeb"},
 		{name: "kanagawa-dark", id: themeKanagawa, background: color.Black, accent: "#7e9cd8", border: "#938aa9", gold: "#e6c384", selectedFg: "#1f1f28"},
 		{name: "kanagawa-light", id: themeKanagawa, background: color.White, accent: "#4d699b", border: "#545464", gold: "#836f4a", selectedFg: "#f2ecbc"},
+		{name: "rose-pine-dark", id: themeRosePine, background: color.Black, accent: "#c4a7e7", border: "#908caa", selectedFg: "#191724"},
+		{name: "rose-pine-dawn", id: themeRosePine, background: color.White, accent: "#286983", border: "#575279", selectedFg: "#faf4ed"},
 	} {
 		for _, size := range [][2]int{{44, 14}, {100, 30}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", tc.name, size[0], size[1]), func(t *testing.T) {

@@ -22,6 +22,7 @@ const (
 	themeGruvbox
 	themeDracula
 	themeKanagawa
+	themeRosePine
 	themeCount
 )
 
@@ -100,6 +101,12 @@ var themeSpecs = [themeCount]themeSpec{
 		name:  "Kanagawa",
 		dark:  func() palette { return makePalette("#7e9cd8", "#e6c384", "#938aa9", "#1f1f28") },
 		light: func() palette { return makePalette("#4d699b", "#836f4a", "#545464", "#f2ecbc") },
+	},
+	themeRosePine: {
+		id:    "rose-pine",
+		name:  "Rosé Pine",
+		dark:  func() palette { return makePalette("#c4a7e7", "#f6c177", "#908caa", "#191724") },
+		light: func() palette { return makePalette("#286983", "#b4637a", "#575279", "#faf4ed") },
 	},
 }
 
