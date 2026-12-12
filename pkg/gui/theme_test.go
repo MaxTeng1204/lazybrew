@@ -16,33 +16,29 @@ import (
 
 func TestThemesAndLightDarkAdaptation(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		id         themeID
-		background color.Color
-		accent     string
-		border     string
-		gold       string
-		selectedFg string
-		reverse    bool
+		name                             string
+		id                               themeID
+		background                       color.Color
+		accent, gold, border, selectedFg string
 	}{
-		{name: "tokyo-night-unknown-background", id: themeTokyoNight, accent: "#7aa2f7", border: "#858ebc"},
-		{name: "tokyo-night-dark", id: themeTokyoNight, background: lipgloss.Color("#1a1b26"), accent: "#7aa2f7", border: "#858ebc", gold: "#e0af68", selectedFg: "#1a1b26"},
-		{name: "tokyo-night-light", id: themeTokyoNight, background: lipgloss.Color("#e1e2e7"), accent: "#3456aa", border: "#535c81", gold: "#7b5b2b", selectedFg: "#e1e2e7"},
-		{name: "catppuccin-mocha", id: themeCatppuccin, background: color.Black, accent: "#cba6f7", border: "#6c7086"},
-		{name: "catppuccin-latte", id: themeCatppuccin, background: color.White, accent: "#8839ef", border: "#9ca0b0"},
-		{name: "nord-dark", id: themeNord, background: lipgloss.Color("#2e3440"), accent: "#88c0d0", gold: "#ebcb8b", border: "#a0acc0", selectedFg: "#2e3440"},
-		{name: "nord-light", id: themeNord, background: lipgloss.Color("#eceff4"), accent: "#45678f", gold: "#7c5d28", border: "#596579", selectedFg: "#eceff4"},
-		{name: "gruvbox-dark", id: themeGruvbox, background: lipgloss.Color("#282828"), accent: "#8ec07c", border: "#a89984", gold: "#fabd2f", selectedFg: "#282828"},
-		{name: "gruvbox-light", id: themeGruvbox, background: lipgloss.Color("#fbf1c7"), accent: "#076678", border: "#665c54", gold: "#8f3f00", selectedFg: "#fbf1c7"},
-		{name: "terminal-default", id: themeTerminal, accent: "4", border: "8", reverse: true},
-		{name: "terminal-dark", id: themeTerminal, background: color.Black, accent: "4", border: "8", reverse: true},
-		{name: "terminal-light", id: themeTerminal, background: color.White, accent: "4", border: "8", reverse: true},
-		{name: "dracula-dark", id: themeDracula, background: lipgloss.Color("#282a36"), accent: "#bd93f9", border: "#8292c4", selectedFg: "#282a36"},
-		{name: "dracula-light", id: themeDracula, background: lipgloss.Color("#fffbeb"), accent: "#644ac9", border: "#6c664b", selectedFg: "#fffbeb"},
-		{name: "kanagawa-dark", id: themeKanagawa, background: color.Black, accent: "#7e9cd8", border: "#938aa9", gold: "#e6c384", selectedFg: "#1f1f28"},
-		{name: "kanagawa-light", id: themeKanagawa, background: color.White, accent: "#4d699b", border: "#545464", gold: "#836f4a", selectedFg: "#f2ecbc"},
-		{name: "rose-pine-dark", id: themeRosePine, background: color.Black, accent: "#c4a7e7", border: "#908caa", selectedFg: "#191724"},
-		{name: "rose-pine-dawn", id: themeRosePine, background: color.White, accent: "#286983", border: "#575279", selectedFg: "#faf4ed"},
+		{"terminal-default", themeTerminal, nil, "4", "3", "8", ""},
+		{"terminal-dark", themeTerminal, color.Black, "4", "3", "8", ""},
+		{"terminal-light", themeTerminal, color.White, "4", "3", "8", ""},
+		{"tokyo-night-unknown-background", themeTokyoNight, nil, "#7aa2f7", "#e0af68", "#858ebc", "#1a1b26"},
+		{"tokyo-night-dark", themeTokyoNight, color.Black, "#7aa2f7", "#e0af68", "#858ebc", "#1a1b26"},
+		{"tokyo-night-light", themeTokyoNight, color.White, "#3456aa", "#7b5b2b", "#535c81", "#e1e2e7"},
+		{"catppuccin-dark", themeCatppuccin, color.Black, "#cba6f7", "#f9e2af", "#6c7086", "#11111b"},
+		{"catppuccin-light", themeCatppuccin, color.White, "#8839ef", "#df8e1d", "#9ca0b0", "#eff1f5"},
+		{"nord-dark", themeNord, color.Black, "#88c0d0", "#ebcb8b", "#a0acc0", "#2e3440"},
+		{"nord-light", themeNord, color.White, "#45678f", "#7c5d28", "#596579", "#eceff4"},
+		{"gruvbox-dark", themeGruvbox, color.Black, "#8ec07c", "#fabd2f", "#a89984", "#282828"},
+		{"gruvbox-light", themeGruvbox, color.White, "#076678", "#8f3f00", "#665c54", "#fbf1c7"},
+		{"dracula-dark", themeDracula, color.Black, "#bd93f9", "#f1fa8c", "#8292c4", "#282a36"},
+		{"dracula-light", themeDracula, color.White, "#644ac9", "#846e15", "#6c664b", "#fffbeb"},
+		{"kanagawa-dark", themeKanagawa, color.Black, "#7e9cd8", "#e6c384", "#938aa9", "#1f1f28"},
+		{"kanagawa-light", themeKanagawa, color.White, "#4d699b", "#79643f", "#545464", "#f2ecbc"},
+		{"rose-pine-dark", themeRosePine, color.Black, "#c4a7e7", "#f6c177", "#908caa", "#191724"},
+		{"rose-pine-light", themeRosePine, color.White, "#286983", "#a25269", "#575279", "#faf4ed"},
 	} {
 		for _, size := range [][2]int{{44, 14}, {100, 30}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", tc.name, size[0], size[1]), func(t *testing.T) {
@@ -73,18 +69,15 @@ func TestThemesAndLightDarkAdaptation(t *testing.T) {
 				if m.theme.accent != lipgloss.Color(tc.accent) || m.theme.border != lipgloss.Color(tc.border) {
 					t.Fatalf("palette mismatch: got accent=%v border=%v", m.theme.accent, m.theme.border)
 				}
-				if tc.gold != "" && m.theme.gold != lipgloss.Color(tc.gold) {
+				if m.theme.gold != lipgloss.Color(tc.gold) {
 					t.Errorf("gold accent = %v, want %s", m.theme.gold, tc.gold)
 				}
 				if tc.selectedFg != "" && cursor.GetForeground() != lipgloss.Color(tc.selectedFg) {
 					t.Errorf("selected row foreground = %v, want %s", cursor.GetForeground(), tc.selectedFg)
 				}
-				if tc.reverse {
+				if tc.id == themeTerminal {
 					if !cursor.GetBold() || !cursor.GetReverse() || cursor.GetForeground() != (lipgloss.NoColor{}) || cursor.GetBackground() != (lipgloss.NoColor{}) {
 						t.Fatal("terminal theme should select the row with bold reverse and default colors")
-					}
-					if m.theme.gold != lipgloss.Color("3") {
-						t.Fatalf("terminal theme gold = %v, want ANSI yellow", m.theme.gold)
 					}
 				} else if cursor.GetBackground() != m.theme.accent {
 					t.Fatal("selected row should use the theme accent as background")
@@ -156,9 +149,26 @@ func TestThemePickerPreviewApplyAndCancel(t *testing.T) {
 	m = updateModel(m, tea.KeyPressMsg{Code: 'T', Text: "T"})
 	width, height := m.themePopupSize()
 	x, y := (m.width-width)/2, (m.height-height)/2
-	m = click(m, x+3, y+5)
+	m = click(m, x+3, y+1+int(themeGruvbox))
 	if m.mode != browseMode || m.themeID != themeGruvbox {
 		t.Fatalf("clicking Gruvbox row should apply it: mode=%v theme=%v", m.mode, m.themeID)
+	}
+}
+
+func TestThemePickerAtMinimumSize(t *testing.T) {
+	m := press(goldenModel(t, minTerminalWidth, minTerminalHeight), "T")
+	screen := ansi.Strip(m.render())
+	if w, h := lipgloss.Size(screen); w != minTerminalWidth || h != minTerminalHeight {
+		t.Fatalf("theme picker rendered %dx%d at minimum size", w, h)
+	}
+	for _, spec := range themeSpecs {
+		if !strings.Contains(screen, spec.name) {
+			t.Errorf("%s missing from picker:\n%s", spec.name, screen)
+		}
+	}
+	m = press(m, "8")
+	if m.mode != browseMode || m.themeID != themeRosePine {
+		t.Fatalf("8 should select Rosé Pine, got mode=%v theme=%v", m.mode, m.themeID)
 	}
 }
 
@@ -169,9 +179,11 @@ func TestThemePersistenceRoundTrip(t *testing.T) {
 			t.Fatalf("missing theme config returned %v, %v; want Terminal, false", id, ok)
 		}
 	}
-	saveThemeTo(path, themeCatppuccin)
-	if id, ok := loadThemeFrom(path); !ok || id != themeCatppuccin {
-		t.Fatalf("round-trip got %v, %v; want Catppuccin", id, ok)
+	for want := range themeCount {
+		saveThemeTo(path, want)
+		if id, ok := loadThemeFrom(path); !ok || id != want {
+			t.Fatalf("round-trip got %v, %v; want %s", id, ok, themeSpecs[want].name)
+		}
 	}
 	if err := os.WriteFile(path, []byte("unknown-theme\n"), 0o600); err != nil {
 		t.Fatal(err)
