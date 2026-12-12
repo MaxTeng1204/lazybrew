@@ -77,8 +77,8 @@ var themeSpecs = [themeCount]themeSpec{
 	themeNord: {
 		id:    "nord",
 		name:  "Nord",
-		dark:  func() palette { return makePalette("#88c0d0", "#ebcb8b", "#4c566a", "#2e3440") },
-		light: func() palette { return makePalette("#5e81ac", "#a37b2c", "#8893a6", "#eceff4") },
+		dark:  func() palette { return makePalette("#88c0d0", "#ebcb8b", "#a0acc0", "#2e3440") },
+		light: func() palette { return makePalette("#45678f", "#7c5d28", "#596579", "#eceff4") },
 	},
 	themeGruvbox: {
 		id:    "gruvbox",
