@@ -1,0 +1,24 @@
+ LAZYBREW
+[1 Installed] 2 Outdated  3 Discover  4 Services  5 Taps  6 Maintenance
+╭─ Filter ─────────────────────────────────────────────────────────────────────────────────────────╮
+│ / Search packages                                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ Installed · 3 ────────────────────────────────────────────────╮╭─ Details ──────────────────────╮
+│   Package               Updated         Version           Size ││ git                            █
+│  git                   2023╭─ Theme ──────────────────────────────╮stributed revision control   █
+│  ripgrep               2023│ 1 ● Tokyo Night                   ■■ │stem                         ░
+│  rectangle             N/A │ 2   Catppuccin                    ■■ │                             ░
+│                             │ 3   Nord                          ■■ │nd        Formula · pinned   ░
+│                             │ 4   Gruvbox                       ■■ │ason      Installed by       ░
+│                             │ 5   Terminal                      ■■ │─────────────────────────────╯
+│                             │                                      │ommand log ──────────────────╮
+│                             │ Enter apply · Esc/q/T cancel         │Formulae (incl. 1 deps) ins… │
+│                             ╰──────────────────────────────────────╯Cask installed taking 12.0 … │
+│                                                                ││                                │
+│                                                                ││ ★ Biggest: git · 50.0 MiB (73… │
+│                                                                ││                                │
+│                                                                ││                                │
+╰────────────────────────────────────────────────────────────────╯╰────────────────────────────────╯
+
+ Enter info  p unpin  Del uninstall
+ Tab tabs  ↑/↓ move  l details  / filter  S sort  T theme  Ctrl+R reload  ? help  q quit

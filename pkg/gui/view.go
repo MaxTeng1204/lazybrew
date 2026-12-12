@@ -3,7 +3,6 @@ package gui
 import (
 	"cmp"
 	"fmt"
-	"image/color"
 	"slices"
 	"strings"
 	"time"
@@ -24,30 +23,6 @@ const (
 
 var heading = lipgloss.NewStyle().Bold(true)
 
-type palette struct {
-	accent, gold, border color.Color
-	selected             lipgloss.Style
-}
-
-func terminalPalette(background tea.BackgroundColorMsg) palette {
-	if background.Color == nil {
-		return palette{selected: heading.Reverse(true)}
-	}
-	lightDark := lipgloss.LightDark(background.IsDark())
-	return palette{
-		accent: lightDark(lipgloss.Color("24"), lipgloss.Color("80")),
-		gold:   lightDark(lipgloss.Color("94"), lipgloss.Color("221")),
-		border: lightDark(lipgloss.Color("240"), lipgloss.Color("248")),
-		selected: heading.Underline(true).UnderlineSpaces(true).
-			Foreground(lightDark(lipgloss.Color("231"), lipgloss.Color("232"))).
-			Background(lightDark(lipgloss.Color("24"), lipgloss.Color("80"))),
-	}
-}
-
-func (p palette) highlight() lipgloss.Style {
-	return heading.Foreground(p.accent)
-}
-
 const helpText = `Navigate
 
   Tab / Shift+Tab      Next or previous tab
@@ -66,6 +41,7 @@ const helpText = `Navigate
   o                    Focus the command log (Enter jumps to its fun fact's package)
   /                    Search Discover or filter the current list
   S                    Sort packages by name, type, installs, size, or update date
+  T                    Choose a color theme
   H                    Open the selected package’s homepage
   B                    Open the selected package’s page on formulae.brew.sh
   Ctrl+F               Focus the Homebrew search bar from any tab
@@ -115,7 +91,7 @@ type layout struct {
 func (m model) layout(footerRows int) layout {
 	height := max(minTerminalHeight, m.height) - 3 - footerRows - m.searchHeight()
 	width := max(minTerminalWidth, m.width)
-	showList := m.mode == browseMode || m.mode == helpMode || m.mode == sortingMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused()
+	showList := m.mode == browseMode || m.mode == helpMode || m.mode == sortingMode || m.mode == themeMode || m.mode == confirmMode || m.commandFocused() || m.searchFocused()
 	l := layout{left: width, right: width, detailHeight: height, top: 2 + m.searchHeight()}
 	// Three stacked panes need space for borders, titles, and content.
 	if width >= 76 || (showList && height < 13) {
@@ -411,6 +387,10 @@ func (m model) render() string {
 		width, height := m.sortPopupSize()
 		return m.overlay(m.sortPopup(), width, height)
 	}
+	if m.mode == themeMode {
+		width, height := m.themePopupSize()
+		return m.overlay(m.themePopup(), width, height)
+	}
 	footer := m.cachedFooter()
 	layout := m.layout(len(footer))
 	top := heading.Foreground(m.theme.gold).Render(appHeading)
@@ -544,6 +524,8 @@ func (m model) footer() []string {
 		}
 	case sortingMode:
 		keys = []shortcut{{"↑/↓", "move"}, {"Enter", "apply"}, {"Esc", "close"}}
+	case themeMode:
+		keys = []shortcut{{"↑/↓", "preview"}, {"Enter", "apply"}, {"Esc", "cancel"}}
 	case confirmMode:
 		keys = []shortcut{{"y", "confirm"}, {"n/Esc", "cancel"}, {"↑/↓", "scroll"}}
 	case outputMode:
@@ -579,6 +561,7 @@ func (m model) footer() []string {
 		if m.sortable() {
 			keys = append(keys, shortcut{"S", "sort"})
 		}
+		keys = append(keys, shortcut{"T", "theme"})
 		if m.page != maintenancePage {
 			keys = append(keys, shortcut{"Ctrl+R", "reload"})
 		}
@@ -610,7 +593,7 @@ func (m model) footer() []string {
 		lines = append(lines, line)
 	}
 	// Reserve three rows per pane: two borders and one content line.
-	maxRows := max(minTerminalHeight, m.height) - 3 - 2*3
+	maxRows := max(minTerminalHeight, m.height) - 3 - m.searchHeight() - 2*3
 	if len(lines) > maxRows {
 		return append(lines[:maxRows-1], " "+m.theme.highlight().Render("Tab")+" tabs  "+m.theme.highlight().Render("↑/↓")+" move  "+m.theme.highlight().Render("?")+" help  "+m.theme.highlight().Render("q")+" quit")
 	}
@@ -624,7 +607,7 @@ func (m model) panel(title, body string, width, height int, active bool) string 
 	}
 	border := lipgloss.RoundedBorder()
 	title = ansi.Truncate(title, width-6, "…")
-	label := heading.Foreground(color).Underline(active).UnderlineSpaces(active).Render(title)
+	label := heading.Foreground(color).Render(title)
 	edge := lipgloss.NewStyle().Foreground(color)
 	top := edge.Render(border.TopLeft+border.Top) + " " + label + " " +
 		edge.Render(strings.Repeat(border.Top, width-5-ansi.StringWidth(title))+border.TopRight)

@@ -58,6 +58,7 @@ func TestGoldenScreens(t *testing.T) {
 		{"installed-minimum-44x14", minTerminalWidth, minTerminalHeight, func(m model) model { return m }},
 		{"details-focused-100x24", 100, 24, func(m model) model { return press(m, "l") }},
 		{"sort-popup-100x24", 100, 24, func(m model) model { return press(m, "S") }},
+		{"theme-popup-100x24", 100, 24, func(m model) model { return press(m, "T") }},
 		{"help-100x30", 100, 30, func(m model) model { return press(m, "?") }},
 		{"outdated-100x24", 100, 24, func(m model) model {
 			m = m.withPage(t, outdatedPage)

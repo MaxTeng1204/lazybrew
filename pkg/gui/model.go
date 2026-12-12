@@ -15,7 +15,6 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/MaxTeng1204/lazybrew/pkg/commands"
 )
 
@@ -54,6 +53,7 @@ const (
 	outputMode
 	helpMode
 	sortingMode
+	themeMode
 )
 
 const discoverCacheLimit = 8
@@ -138,6 +138,10 @@ type commandFinished struct {
 
 type model struct {
 	theme                 palette
+	themeID               themeID
+	themeBefore           themeID
+	themeCursor           int
+	terminalBg            tea.BackgroundColorMsg
 	themeVersion          uint64
 	boot                  bootState
 	brew                  string
@@ -222,7 +226,7 @@ func NewModel(brew string) model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, m.boot.spinner.Tick, tea.Tick(bootThemeTimeout, func(time.Time) tea.Msg { return bootThemeExpired{} }), readPage(context.Background(), m.brew, installedPage, 0, ""), loadInstallCounts)
+	return tea.Batch(tea.RequestBackgroundColor, loadSavedTheme, m.boot.spinner.Tick, tea.Tick(bootThemeTimeout, func(time.Time) tea.Msg { return bootThemeExpired{} }), readPage(context.Background(), m.brew, installedPage, 0, ""), loadInstallCounts)
 }
 
 func loadInstallCounts() tea.Msg {
@@ -236,14 +240,8 @@ func reloadInstallCounts() tea.Msg {
 }
 
 func (m *model) setTheme(background tea.BackgroundColorMsg) {
-	m.theme = terminalPalette(background)
-	m.themeVersion++
-	m.table.SetStyles(m.theme.tableStyles())
-	input := m.input.Styles()
-	input.Focused.Prompt = m.theme.highlight()
-	input.Focused.Placeholder = lipgloss.NewStyle().Foreground(m.theme.border)
-	input.Cursor.Color = m.theme.accent
-	m.input.SetStyles(input)
+	m.terminalBg = background
+	m.applyTheme(m.themeID)
 }
 
 func readPage(ctx context.Context, brew string, p page, request uint64, query string) tea.Cmd {
@@ -713,6 +711,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		m.setTheme(msg)
 		m.boot.complete(bootTheme, nil)
+	case savedThemeLoaded:
+		if msg.ok && m.mode != themeMode {
+			m.applyTheme(msg.id)
+		}
 	case bootThemeExpired:
 		m.boot.complete(bootTheme, nil)
 	case spinner.TickMsg:
@@ -1110,6 +1112,8 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case sortingMode:
 		m.sortKeyPress(key)
+	case themeMode:
+		return m.themeKeyPress(key)
 	case outputMode, helpMode:
 		output := m.activeOutput()
 		switch key {
@@ -1203,6 +1207,8 @@ func (m *model) browseKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.focusCommandLog()
 	case "S":
 		m.openSort()
+	case "T":
+		m.openTheme()
 	case "H":
 		return m.openHomepage()
 	case "B":
