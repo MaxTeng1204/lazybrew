@@ -83,8 +83,8 @@ var themeSpecs = [themeCount]themeSpec{
 	themeGruvbox: {
 		id:    "gruvbox",
 		name:  "Gruvbox",
-		dark:  func() palette { return makePalette("#83a598", "#fabd2f", "#665c54", "#282828") },
-		light: func() palette { return makePalette("#076678", "#b57614", "#928374", "#fbf1c7") },
+		dark:  func() palette { return makePalette("#8ec07c", "#fabd2f", "#a89984", "#282828") },
+		light: func() palette { return makePalette("#076678", "#8f3f00", "#665c54", "#fbf1c7") },
 	},
 }
 
