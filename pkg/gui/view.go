@@ -76,7 +76,7 @@ func (m model) helpSize() (width, height int) {
 
 func (p palette) tableStyles() table.Styles {
 	return table.Styles{
-		Header:   p.highlight(),
+		Header:   heading.Foreground(p.info),
 		Cell:     lipgloss.NewStyle(),
 		Selected: p.selected,
 	}
@@ -240,6 +240,19 @@ func (m model) tableRows(visible []commands.Entry) []table.Row {
 		cells := make(table.Row, len(columns))
 		for j, column := range columns {
 			cells[j] = column.align(m.cell(column.kind, row))
+			// A nested color reset would break the selected row's background.
+			if i+m.listOffset == m.table.Cursor() {
+				continue
+			}
+			switch {
+			case column.kind == versionColumn && row.Pinned:
+				cells[j] = heading.Foreground(m.theme.warning).Render(cells[j])
+			case column.kind == versionColumn && m.page == discoverPage && row.Installed,
+				column.kind == statusColumn && row.Status == "started":
+				cells[j] = heading.Foreground(m.theme.success).Render(cells[j])
+			case column.kind == statusColumn && row.Status == "error":
+				cells[j] = heading.Foreground(m.theme.failure).Render(cells[j])
+			}
 		}
 		rows[i] = cells
 	}
@@ -380,7 +393,7 @@ func (m model) render() string {
 	if m.mode == helpMode {
 		width, height := m.helpSize()
 		title := fmt.Sprintf("Keybindings · %s · %d%%", pageNames[m.page], int(m.output.ScrollPercent()*100))
-		help := m.panel(title, m.output.View()+"\n\n"+m.theme.highlight().Render("↑/↓")+" scroll · "+m.theme.highlight().Render("Esc/q/?")+" close", width, height, true)
+		help := m.panel(title, m.output.View()+"\n\n"+m.theme.shortcut().Render("↑/↓")+" scroll · "+m.theme.shortcut().Render("Esc/q/?")+" close", width, height, true)
 		return m.overlay(m.scrollbar(help, viewportScroll(m.output)), width, height)
 	}
 	if m.mode == sortingMode {
@@ -393,7 +406,7 @@ func (m model) render() string {
 	}
 	footer := m.cachedFooter()
 	layout := m.layout(len(footer))
-	top := heading.Foreground(m.theme.gold).Render(appHeading)
+	top := heading.Foreground(m.theme.title).Render(appHeading)
 
 	detailTitle, detail, detailScroll := m.detailView(layout, layout.detailHeight)
 	detailFocused := m.mode != browseMode && m.mode != confirmMode && !m.commandFocused() && !m.searchFocused()
@@ -403,7 +416,7 @@ func (m model) render() string {
 	switch {
 	case m.mode == confirmMode:
 		title += " · " + m.outputTitle
-		log, logScroll = m.output.View(), viewportScroll(m.output)
+		log, logScroll = heading.Foreground(m.theme.warning).Render(m.output.View()), viewportScroll(m.output)
 	case m.logTitle != "":
 		title += " · " + m.logTitle
 		log, logScroll = m.logView.View(), viewportScroll(m.logView)
@@ -428,9 +441,9 @@ func (m model) render() string {
 
 	notice := m.notice
 	if m.searchFocused() && m.inputError != "" {
-		notice = m.inputError
+		notice = heading.Foreground(m.theme.failure).Render(m.inputError)
 	} else if err := m.pages[m.page].err; err != nil {
-		notice = "Homebrew reported an error · e details · Ctrl+R retry"
+		notice = heading.Foreground(m.theme.failure).Render("Homebrew reported an error · e details · Ctrl+R retry")
 	} else if m.pages[m.page].loading {
 		notice = "Loading " + strings.ToLower(pageNames[m.page]) + "…  " + notice
 	}
@@ -587,7 +600,7 @@ func (m model) footer() []string {
 				line += "  "
 				used += 2
 			}
-			line += m.theme.highlight().Render(key) + " " + binding.hint
+			line += m.theme.shortcut().Render(key) + " " + binding.hint
 			used += size
 		}
 		lines = append(lines, line)
@@ -595,7 +608,7 @@ func (m model) footer() []string {
 	// Reserve three rows per pane: two borders and one content line.
 	maxRows := max(minTerminalHeight, m.height) - 3 - m.searchHeight() - 2*3
 	if len(lines) > maxRows {
-		return append(lines[:maxRows-1], " "+m.theme.highlight().Render("Tab")+" tabs  "+m.theme.highlight().Render("↑/↓")+" move  "+m.theme.highlight().Render("?")+" help  "+m.theme.highlight().Render("q")+" quit")
+		return append(lines[:maxRows-1], " "+m.theme.shortcut().Render("Tab")+" tabs  "+m.theme.shortcut().Render("↑/↓")+" move  "+m.theme.shortcut().Render("?")+" help  "+m.theme.shortcut().Render("q")+" quit")
 	}
 	return lines
 }
@@ -656,13 +669,14 @@ func (m model) listView() (string, string) {
 }
 
 type summaryKey struct {
-	selected bool
-	row      commands.Entry
-	width    int
-	page     page
-	updated  int64
-	hasTime  bool
-	invReady bool
+	themeVersion uint64
+	selected     bool
+	row          commands.Entry
+	width        int
+	page         page
+	updated      int64
+	hasTime      bool
+	invReady     bool
 }
 
 type summaryCache struct {
@@ -681,13 +695,14 @@ func (m model) currentSummaryKey(width int) summaryKey {
 		updated, hasTime = m.installedTime(row)
 	}
 	return summaryKey{
-		selected: selected,
-		row:      row,
-		width:    width,
-		page:     m.page,
-		updated:  updated,
-		hasTime:  hasTime,
-		invReady: m.installedInventoryReady(),
+		themeVersion: m.themeVersion,
+		selected:     selected,
+		row:          row,
+		width:        width,
+		page:         m.page,
+		updated:      updated,
+		hasTime:      hasTime,
+		invReady:     m.installedInventoryReady(),
 	}
 }
 
@@ -741,7 +756,7 @@ func (m model) detailView(l layout, height int) (string, string, scroll) {
 		default:
 			title = m.pending.label
 		}
-		return title, m.input.View() + "\n" + lipgloss.Wrap(m.inputError, width, ""), scroll{}
+		return title, m.input.View() + "\n" + heading.Foreground(m.theme.failure).Render(lipgloss.Wrap(m.inputError, width, "")), scroll{}
 	default:
 		return fmt.Sprintf("%s · %d%%", m.outputTitle, int(m.output.ScrollPercent()*100)), m.output.View(), viewportScroll(m.output)
 	}
@@ -752,7 +767,7 @@ func (m model) summary(width int) (string, string) {
 	if !ok {
 		return "Details", ""
 	}
-	lines := []string{heading.Render(row.Name)}
+	lines := []string{m.theme.highlight().Render(row.Name)}
 	if row.Description != "" {
 		lines = append(lines, row.Description)
 	}
@@ -800,21 +815,26 @@ func (m model) summary(width int) (string, string) {
 	if len(fields) > 0 {
 		lines = append(lines, "")
 	}
+	labelStyle := lipgloss.NewStyle().Foreground(m.theme.info)
 	for _, f := range fields {
 		// Continuation lines hang under the value, not under the label.
 		value := lipgloss.Wrap(f[1], max(width-labelWidth-2, 8), "")
 		value = strings.ReplaceAll(value, "\n", "\n"+strings.Repeat(" ", labelWidth+2))
-		lines = append(lines, fmt.Sprintf("%-*s  %s", labelWidth, f[0], value))
+		if f[0] == "Installed" {
+			value = lipgloss.NewStyle().Foreground(m.theme.success).Render(value)
+		}
+		pad := strings.Repeat(" ", labelWidth+2-len(f[0]))
+		lines = append(lines, labelStyle.Render(f[0])+pad+value)
 	}
 	if row.Kind == commands.Formula && row.Installed {
 		lines = append(lines, "", "D  "+installedDependentsLabel)
 	}
 	if details != nil {
 		if details.Unavailable {
-			lines = append(lines, "", "Package metadata unavailable · Enter for brew info")
+			lines = append(lines, "", heading.Foreground(m.theme.warning).Render("Package metadata unavailable · Enter for brew info"))
 		}
 		if caveats := strings.TrimSpace(commands.PlainOutput(details.Caveats)); caveats != "" {
-			lines = append(lines, "", "Notes", caveats)
+			lines = append(lines, "", heading.Foreground(m.theme.warning).Render("Notes"), caveats)
 		}
 	} else if m.page == discoverPage && !row.Installed {
 		lines = append(lines, "", "Loading package metadata…")

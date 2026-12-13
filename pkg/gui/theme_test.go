@@ -15,91 +15,115 @@ import (
 )
 
 func TestThemesAndLightDarkAdaptation(t *testing.T) {
-	for _, tc := range []struct {
-		name                             string
-		id                               themeID
-		background                       color.Color
-		accent, gold, border, selectedFg string
-	}{
-		{"terminal-default", themeTerminal, nil, "4", "3", "8", ""},
-		{"terminal-dark", themeTerminal, color.Black, "4", "3", "8", ""},
-		{"terminal-light", themeTerminal, color.White, "4", "3", "8", ""},
-		{"tokyo-night-unknown-background", themeTokyoNight, nil, "#7aa2f7", "#e0af68", "#858ebc", "#1a1b26"},
-		{"tokyo-night-dark", themeTokyoNight, color.Black, "#7aa2f7", "#e0af68", "#858ebc", "#1a1b26"},
-		{"tokyo-night-light", themeTokyoNight, color.White, "#3456aa", "#7b5b2b", "#535c81", "#e1e2e7"},
-		{"catppuccin-dark", themeCatppuccin, color.Black, "#cba6f7", "#f9e2af", "#6c7086", "#11111b"},
-		{"catppuccin-light", themeCatppuccin, color.White, "#8839ef", "#df8e1d", "#9ca0b0", "#eff1f5"},
-		{"nord-dark", themeNord, color.Black, "#88c0d0", "#ebcb8b", "#a0acc0", "#2e3440"},
-		{"nord-light", themeNord, color.White, "#45678f", "#7c5d28", "#596579", "#eceff4"},
-		{"gruvbox-dark", themeGruvbox, color.Black, "#8ec07c", "#fabd2f", "#a89984", "#282828"},
-		{"gruvbox-light", themeGruvbox, color.White, "#076678", "#8f3f00", "#665c54", "#fbf1c7"},
-		{"dracula-dark", themeDracula, color.Black, "#bd93f9", "#f1fa8c", "#8292c4", "#282a36"},
-		{"dracula-light", themeDracula, color.White, "#644ac9", "#846e15", "#6c664b", "#fffbeb"},
-		{"kanagawa-dark", themeKanagawa, color.Black, "#7e9cd8", "#e6c384", "#938aa9", "#1f1f28"},
-		{"kanagawa-light", themeKanagawa, color.White, "#4d699b", "#79643f", "#545464", "#f2ecbc"},
-		{"rose-pine-dark", themeRosePine, color.Black, "#c4a7e7", "#f6c177", "#908caa", "#191724"},
-		{"rose-pine-light", themeRosePine, color.White, "#286983", "#a25269", "#575279", "#faf4ed"},
-	} {
-		for _, size := range [][2]int{{44, 14}, {100, 30}} {
-			t.Run(fmt.Sprintf("%s/%dx%d", tc.name, size[0], size[1]), func(t *testing.T) {
-				m := newTestModel("/unused/brew")
-				m.applyTheme(tc.id)
-				m = updateModel(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-				m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
-					{Name: "first", Kind: commands.Formula, Installed: true},
-					{Name: "git", Kind: commands.Formula, Installed: true},
-				}})
-				m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyDown})
-				m = updateModel(m, tea.BackgroundColorMsg{Color: tc.background})
-				checkSize := func(screen string) {
-					t.Helper()
-					if w, h := lipgloss.Size(screen); w != size[0] || h != size[1] {
-						t.Fatalf("theme rendered %dx%d, expected %dx%d", w, h, size[0], size[1])
+	for id := range themeCount {
+		spec := &themeSpecs[id]
+		for _, tc := range []struct {
+			name       string
+			background color.Color
+			want       themeColors
+		}{
+			{"unknown", nil, spec.dark},
+			{"dark", color.Black, spec.dark},
+			{"light", color.White, spec.light},
+		} {
+			for _, size := range [][2]int{{44, 14}, {100, 30}} {
+				t.Run(fmt.Sprintf("%s/%s/%dx%d", spec.id, tc.name, size[0], size[1]), func(t *testing.T) {
+					m := newTestModel("/unused/brew")
+					m.applyTheme(id)
+					m = updateModel(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+					m = updateModel(m, pageLoaded{page: installedPage, rows: []commands.Entry{
+						{Name: "first", Kind: commands.Formula, Installed: true},
+						{Name: "git", Kind: commands.Formula, Installed: true},
+					}})
+					m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyDown})
+					m = updateModel(m, tea.BackgroundColorMsg{Color: tc.background})
+					checkSize := func(screen string) {
+						t.Helper()
+						if w, h := lipgloss.Size(screen); w != size[0] || h != size[1] {
+							t.Fatalf("theme rendered %dx%d, expected %dx%d", w, h, size[0], size[1])
+						}
 					}
-				}
-				screen := m.render()
-				checkSize(screen)
-				if row, _ := m.selected(); row.Name != "git" {
-					t.Fatalf("theme change moved the selection to %q", row.Name)
-				}
-				cursor := m.theme.selected
-				if cursor.GetUnderline() {
-					t.Fatal("selected row should not be underlined")
-				}
-				if m.theme.accent != lipgloss.Color(tc.accent) || m.theme.border != lipgloss.Color(tc.border) {
-					t.Fatalf("palette mismatch: got accent=%v border=%v", m.theme.accent, m.theme.border)
-				}
-				if m.theme.gold != lipgloss.Color(tc.gold) {
-					t.Errorf("gold accent = %v, want %s", m.theme.gold, tc.gold)
-				}
-				if tc.selectedFg != "" && cursor.GetForeground() != lipgloss.Color(tc.selectedFg) {
-					t.Errorf("selected row foreground = %v, want %s", cursor.GetForeground(), tc.selectedFg)
-				}
-				if tc.id == themeTerminal {
-					if !cursor.GetBold() || !cursor.GetReverse() || cursor.GetForeground() != (lipgloss.NoColor{}) || cursor.GetBackground() != (lipgloss.NoColor{}) {
-						t.Fatal("terminal theme should select the row with bold reverse and default colors")
+					screen := m.render()
+					checkSize(screen)
+					if row, _ := m.selected(); row.Name != "git" {
+						t.Fatalf("theme change moved the selection to %q", row.Name)
 					}
-				} else if cursor.GetBackground() != m.theme.accent {
-					t.Fatal("selected row should use the theme accent as background")
-				}
-				if !strings.Contains(screen, strings.TrimSuffix(cursor.Render(listIcon(commands.Entry{Kind: commands.Formula})+" git"), "\x1b[m")) {
-					t.Fatalf("selected row missing its style: %q", screen)
-				}
+					cursor := m.theme.selected
+					if cursor.GetUnderline() {
+						t.Fatal("selected row should not be underlined")
+					}
+					want := tc.want
+					if m.theme.accent != lipgloss.Color(want.accent) || m.theme.border != lipgloss.Color(want.border) || m.theme.title != lipgloss.Color(want.title) {
+						t.Fatal("wrong accent, border or title for this background")
+					}
+					if id == themeTerminal {
+						if !cursor.GetBold() || !cursor.GetReverse() || cursor.GetForeground() != (lipgloss.NoColor{}) || cursor.GetBackground() != (lipgloss.NoColor{}) {
+							t.Fatal("terminal theme should select the row with bold reverse and default colors")
+						}
+					} else if cursor.GetForeground() != lipgloss.Color(want.selectedFg) || cursor.GetBackground() != lipgloss.Color(want.selectedBg) {
+						t.Fatal("selected row should use the theme selection colors")
+					}
+					if !strings.Contains(screen, strings.TrimSuffix(cursor.Render(listIcon(commands.Entry{Kind: commands.Formula})+" git"), "\x1b[m")) {
+						t.Fatalf("selected row missing its style: %q", screen)
+					}
 
-				layout := m.layout(len(m.cachedFooter()))
-				m = click(m, layout.left+2, layout.detailTop()+2)
-				screen = m.render()
-				checkSize(screen)
-				title := fmt.Sprintf("Details · %d%%", int(m.output.ScrollPercent()*100))
-				if !m.focusedDetails() || !strings.Contains(screen, heading.Foreground(m.theme.accent).Render(title)) {
-					t.Fatalf("focused Details should render its title in the theme accent: %q", screen)
-				}
-				m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
-				if m.mode != browseMode {
-					t.Fatal("Escape should return focus to the list")
-				}
-			})
+					layout := m.layout(len(m.cachedFooter()))
+					m = click(m, layout.left+2, layout.detailTop()+2)
+					screen = m.render()
+					checkSize(screen)
+					title := fmt.Sprintf("Details · %d%%", int(m.output.ScrollPercent()*100))
+					if !m.focusedDetails() || !strings.Contains(screen, heading.Foreground(m.theme.accent).Render(title)) {
+						t.Fatalf("focused Details should render its title in the theme accent: %q", screen)
+					}
+					m = updateModel(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+					if m.mode != browseMode {
+						t.Fatal("Escape should return focus to the list")
+					}
+				})
+			}
 		}
+	}
+}
+
+func TestThemeColorsFollowPreviewAndFocusedDetails(t *testing.T) {
+	m := goldenModel(t, 120, 30)
+	m = press(m, "T", "down")
+	_, body, _ := m.renderedSummary(m.layout(len(m.cachedFooter())).right - 4)
+	if !strings.Contains(body, lipgloss.NewStyle().Foreground(lipgloss.Color("#0db9d7")).Render("Kind")) {
+		t.Fatalf("preview should recolor cached labels with Tokyo Night cyan: %q", body)
+	}
+	m = press(m, "esc", "T", "6")
+	screen := m.render()
+	for _, sample := range []string{
+		heading.Foreground(lipgloss.Color("#ff79c6")).Render("Tab"),
+		lipgloss.NewStyle().Foreground(lipgloss.Color("#50fa7b")).Render("2.54"),
+	} {
+		if !strings.Contains(screen, sample) {
+			t.Errorf("missing Dracula style %q", sample)
+		}
+	}
+	m = press(m, "l", "down")
+	offset := m.output.YOffset()
+	m = updateModel(m, tea.BackgroundColorMsg{Color: color.White})
+	if offset == 0 || m.output.YOffset() != offset || !strings.Contains(m.output.GetContent(), lipgloss.NewStyle().Foreground(lipgloss.Color("#036a96")).Render("Kind")) {
+		t.Fatal("focused Details should switch to Alucard labels and keep its scroll position")
+	}
+}
+
+func TestThemeStatusColorsRespectSelection(t *testing.T) {
+	m := goldenModel(t, 120, 30)
+	m.applyTheme(themeNord)
+	m.page = servicesPage
+	rows := []commands.Entry{{Status: "started"}, {Status: "error"}, {Status: "started"}}
+	m.listOffset = 1
+	m.table.SetCursor(1)
+	cells := m.tableRows(rows[1:])
+	if cells[0][1] != " error" || cells[1][1] != heading.Foreground(lipgloss.Color("#a3be8c")).Render(" started") {
+		t.Fatalf("selected row must keep its own style and started should use Nord green: %q", cells)
+	}
+	m.table.SetCursor(2)
+	if got := m.tableRows(rows[1:])[0][1]; got != heading.Foreground(m.theme.failure).Render(" error") {
+		t.Fatalf("unselected error missing failure color: %q", got)
 	}
 }
 

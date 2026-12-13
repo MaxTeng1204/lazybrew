@@ -107,9 +107,9 @@ func (m model) bootView() string {
 		line := fmt.Sprintf("[%d/%d] %s...", step+1, bootStepCount, name)
 		switch m.boot.steps[step] {
 		case bootCompleted:
-			line += logo.Render("Completed")
+			line += heading.Foreground(m.theme.success).Render("Completed")
 		case bootFailed:
-			line += heading.Render("Failed")
+			line += heading.Foreground(m.theme.failure).Render("Failed")
 		}
 		steps = append(steps, line)
 	}
@@ -117,11 +117,11 @@ func (m model) bootView() string {
 	spin.Style = logo
 	status := spin.View() + "Loading..." // Dot frames end with a space.
 	if done == int(bootStepCount) {
-		status = logo.Render("✓") + " Completed"
+		status = heading.Foreground(m.theme.success).Render("✓") + " Completed"
 	}
 	hint := lipgloss.NewStyle().Foreground(m.theme.border).Faint(m.theme.border == nil).Render("Esc skip · q quit")
 
-	title := []string{heading.Foreground(m.theme.gold).Render(strings.TrimSpace(appHeading))}
+	title := []string{heading.Foreground(m.theme.title).Render(strings.TrimSpace(appHeading))}
 	if art := bootLogo(); ansi.StringWidth(art[0])+2 <= m.width && len(art)+len(steps)+7 <= m.height {
 		title = art
 		for i, row := range title {

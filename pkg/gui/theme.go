@@ -27,86 +27,148 @@ const (
 )
 
 type palette struct {
-	accent, gold, border color.Color
-	selected             lipgloss.Style
+	accent, title, border, key, info color.Color
+	success, warning, failure        color.Color
+	selected                         lipgloss.Style
 }
 
 func (p palette) highlight() lipgloss.Style {
 	return heading.Foreground(p.accent)
 }
 
-type themeSpec struct {
-	id   string
-	name string
-	// An optional light palette overrides dark on a reported light background.
-	dark, light func() palette
+func (p palette) shortcut() lipgloss.Style {
+	return heading.Foreground(p.key)
 }
 
-func makePalette(accent, gold, border, selectedFg string) palette {
-	a := lipgloss.Color(accent)
-	return palette{
-		accent:   a,
-		gold:     lipgloss.Color(gold),
-		border:   lipgloss.Color(border),
-		selected: heading.Foreground(lipgloss.Color(selectedFg)).Background(a),
-	}
+type themeColors struct {
+	accent, title, border, key, info string
+	success, warning, failure        string
+	selectedFg, selectedBg           string
+}
+
+type themeSpec struct {
+	id, name    string
+	dark, light themeColors
 }
 
 var themeSpecs = [themeCount]themeSpec{
 	themeTerminal: {
-		id:   "terminal",
-		name: "Terminal",
-		dark: func() palette {
-			return palette{
-				accent:   lipgloss.Color("4"),
-				gold:     lipgloss.Color("3"),
-				border:   lipgloss.Color("8"),
-				selected: heading.Reverse(true),
-			}
+		id: "terminal", name: "Terminal",
+		dark: themeColors{
+			accent: "4", title: "3", border: "8",
+			key: "13", info: "6",
+			success: "2", warning: "11", failure: "9",
+		},
+		light: themeColors{
+			accent: "4", title: "3", border: "8",
+			key: "5", info: "6",
+			success: "2", warning: "3", failure: "1",
 		},
 	},
 	themeTokyoNight: {
-		id:    "tokyo-night",
-		name:  "Tokyo Night",
-		dark:  func() palette { return makePalette("#7aa2f7", "#e0af68", "#858ebc", "#1a1b26") },
-		light: func() palette { return makePalette("#3456aa", "#7b5b2b", "#535c81", "#e1e2e7") },
+		id: "tokyo-night", name: "Tokyo Night",
+		dark: themeColors{
+			accent: "#7aa2f7", title: "#ff9e64", border: "#858ebc",
+			key: "#bb9af7", info: "#0db9d7",
+			success: "#9ece6a", warning: "#e0af68", failure: "#f7768e",
+			selectedFg: "#c0caf5", selectedBg: "#283457",
+		},
+		light: themeColors{
+			accent: "#2059b1", title: "#993f05", border: "#515a7d",
+			key: "#7933c0", info: "#006578",
+			success: "#48612f", warning: "#735718", failure: "#a92e30",
+			selectedFg: "#28478d", selectedBg: "#b7c1e3",
+		},
 	},
 	themeCatppuccin: {
-		id:    "catppuccin",
-		name:  "Catppuccin",
-		dark:  func() palette { return makePalette("#cba6f7", "#f9e2af", "#6c7086", "#11111b") },
-		light: func() palette { return makePalette("#8839ef", "#df8e1d", "#9ca0b0", "#eff1f5") },
+		id: "catppuccin", name: "Catppuccin",
+		dark: themeColors{
+			accent: "#cba6f7", title: "#fab387", border: "#9399b2",
+			key: "#89b4fa", info: "#94e2d5",
+			success: "#a6e3a1", warning: "#f9e2af", failure: "#f38ba8",
+			selectedFg: "#11111b", selectedBg: "#cba6f7",
+		},
+		light: themeColors{
+			accent: "#8839ef", title: "#a54208", border: "#5c5f77",
+			key: "#1558d7", info: "#106c72",
+			success: "#286e1b", warning: "#855900", failure: "#d20f39",
+			selectedFg: "#eff1f5", selectedBg: "#8839ef",
+		},
 	},
 	themeNord: {
-		id:    "nord",
-		name:  "Nord",
-		dark:  func() palette { return makePalette("#88c0d0", "#ebcb8b", "#a0acc0", "#2e3440") },
-		light: func() palette { return makePalette("#45678f", "#7c5d28", "#596579", "#eceff4") },
+		id: "nord", name: "Nord",
+		dark: themeColors{
+			accent: "#88c0d0", title: "#eceff4", border: "#a0acc0",
+			key: "#8fbcbb", info: "#81a1c1",
+			success: "#a3be8c", warning: "#ebcb8b", failure: "#df878f",
+			selectedFg: "#d8dee9", selectedBg: "#434c5e",
+		},
+		light: themeColors{
+			accent: "#286c83", title: "#2e3440", border: "#596579",
+			key: "#2f6d5f", info: "#45678f",
+			success: "#48652f", warning: "#7c5d28", failure: "#a23f4b",
+			selectedFg: "#eceff4", selectedBg: "#45678f",
+		},
 	},
 	themeGruvbox: {
-		id:    "gruvbox",
-		name:  "Gruvbox",
-		dark:  func() palette { return makePalette("#8ec07c", "#fabd2f", "#a89984", "#282828") },
-		light: func() palette { return makePalette("#076678", "#8f3f00", "#665c54", "#fbf1c7") },
+		id: "gruvbox", name: "Gruvbox",
+		dark: themeColors{
+			accent: "#83a598", title: "#fabd2f", border: "#a89984",
+			key: "#d3869b", info: "#8ec07c",
+			success: "#b8bb26", warning: "#fe8019", failure: "#fb694f",
+			selectedFg: "#ebdbb2", selectedBg: "#665c54",
+		},
+		light: themeColors{
+			accent: "#076678", title: "#8a5c10", border: "#665c54",
+			key: "#8f3f71", info: "#3c6b4c",
+			success: "#69650c", warning: "#af3a03", failure: "#9d0006",
+			selectedFg: "#3c3836", selectedBg: "#bdae93",
+		},
 	},
 	themeDracula: {
-		id:   "dracula",
-		name: "Dracula",
-		// Lighten Dracula's comment color for readable hints and placeholders.
-		dark:  func() palette { return makePalette("#bd93f9", "#f1fa8c", "#8292c4", "#282a36") },
-		light: func() palette { return makePalette("#644ac9", "#846e15", "#6c664b", "#fffbeb") },
+		id: "dracula", name: "Dracula",
+		dark: themeColors{
+			accent: "#bd93f9", title: "#f1fa8c", border: "#8292c4",
+			key: "#ff79c6", info: "#8be9fd",
+			success: "#50fa7b", warning: "#ffb86c", failure: "#ff6e6e",
+			selectedFg: "#f8f8f2", selectedBg: "#44475a",
+		},
+		light: themeColors{
+			accent: "#644ac9", title: "#846e15", border: "#6c664b",
+			key: "#a3144d", info: "#036a96",
+			success: "#14710a", warning: "#a34d14", failure: "#cb3a2a",
+			selectedFg: "#1f1f1f", selectedBg: "#cfcfde",
+		},
 	},
 	themeKanagawa: {
-		id:    "kanagawa",
-		name:  "Kanagawa",
-		dark:  func() palette { return makePalette("#7e9cd8", "#e6c384", "#938aa9", "#1f1f28") },
-		light: func() palette { return makePalette("#4d699b", "#79643f", "#545464", "#f2ecbc") },
+		id: "kanagawa", name: "Kanagawa",
+		dark: themeColors{
+			accent: "#7e9cd8", title: "#e6c384", border: "#939287",
+			key: "#b8b4d0", info: "#7aa89f",
+			success: "#98bb6c", warning: "#ff9e3b", failure: "#ff5d62",
+			selectedFg: "#dcd7ba", selectedBg: "#223249",
+		},
+		light: themeColors{
+			accent: "#455f8d", title: "#6a602e", border: "#545464",
+			key: "#624c83", info: "#38666a",
+			success: "#48652f", warning: "#984800", failure: "#b02d3f",
+			selectedFg: "#43436c", selectedBg: "#c9cbd1",
+		},
 	},
 	themeRosePine: {
-		id:    "rose-pine",
-		name:  "Rosé Pine",
-		dark:  func() palette { return makePalette("#c4a7e7", "#f6c177", "#908caa", "#191724") },
-		light: func() palette { return makePalette("#286983", "#a25269", "#575279", "#faf4ed") },
+		id: "rose-pine", name: "Rosé Pine",
+		dark: themeColors{
+			accent: "#c4a7e7", title: "#ebbcba", border: "#908caa",
+			key: "#5099b7", info: "#9ccfd8",
+			success: "#95b1ac", warning: "#f6c177", failure: "#eb6f92",
+			selectedFg: "#e0def4", selectedBg: "#403d52",
+		},
+		light: themeColors{
+			accent: "#286983", title: "#99534f", border: "#69657d",
+			key: "#75608f", info: "#3d7075",
+			success: "#456c62", warning: "#8d5c16", failure: "#9b506d",
+			selectedFg: "#464261", selectedBg: "#dfdad9",
+		},
 	},
 }
 
@@ -114,17 +176,27 @@ func themePalette(id themeID, background tea.BackgroundColorMsg) palette {
 	if id < 0 || id >= themeCount {
 		id = themeTerminal
 	}
-	spec := themeSpecs[id]
-	if spec.light != nil && background.Color != nil && !background.IsDark() {
-		return spec.light()
+	spec := &themeSpecs[id]
+	c := &spec.dark
+	if background.Color != nil && !background.IsDark() {
+		c = &spec.light
 	}
-	return spec.dark()
+	selected := heading.Reverse(true)
+	if id != themeTerminal {
+		selected = heading.Foreground(lipgloss.Color(c.selectedFg)).Background(lipgloss.Color(c.selectedBg))
+	}
+	return palette{
+		accent: lipgloss.Color(c.accent), title: lipgloss.Color(c.title), border: lipgloss.Color(c.border),
+		key: lipgloss.Color(c.key), info: lipgloss.Color(c.info),
+		success: lipgloss.Color(c.success), warning: lipgloss.Color(c.warning), failure: lipgloss.Color(c.failure),
+		selected: selected,
+	}
 }
 
 func parseThemeID(name string) (themeID, bool) {
 	name = strings.TrimSpace(strings.ToLower(name))
-	for id, spec := range themeSpecs {
-		if spec.id == name {
+	for id := range themeSpecs {
+		if themeSpecs[id].id == name {
 			return themeID(id), true
 		}
 	}
@@ -260,20 +332,20 @@ func (m model) themePopup() string {
 			marker = "●"
 		}
 		p := themePalette(id, m.terminalBg)
-		swatch := lipgloss.NewStyle().Foreground(p.accent).Render("■") +
-			lipgloss.NewStyle().Foreground(p.gold).Render("■")
+		swatches := [...]color.Color{p.accent, p.key, p.info, p.title, p.success, p.warning, p.failure}
 		label := fmt.Sprintf("%d %s %s", id+1, marker, themeSpecs[id].name)
-		label = ansi.Truncate(label, max(1, inner-3), "…")
-		pad := max(1, inner-ansi.StringWidth(label)-2)
+		labelWidth := inner - len(swatches)
+		label = ansi.Truncate(label, labelWidth-1, "…")
+		line := label + strings.Repeat(" ", labelWidth-ansi.StringWidth(label))
 		if int(id) == m.themeCursor {
-			line := label + strings.Repeat(" ", pad) + "  "
-			line = m.theme.selected.Render(ansi.Truncate(line, max(0, inner-2), "")) + swatch
-			lines = append(lines, line)
-		} else {
-			lines = append(lines, label+strings.Repeat(" ", pad)+swatch)
+			line = m.theme.selected.Render(line)
 		}
+		for _, swatch := range swatches {
+			line += lipgloss.NewStyle().Foreground(swatch).Render("■")
+		}
+		lines = append(lines, line)
 	}
-	lines = append(lines, "", m.theme.highlight().Render("Enter")+" apply · "+m.theme.highlight().Render("Esc/q/T")+" cancel")
+	lines = append(lines, "", m.theme.shortcut().Render("Enter")+" apply · "+m.theme.shortcut().Render("Esc/q/T")+" cancel")
 	return m.panel("Theme", strings.Join(lines, "\n"), width, height, true)
 }
 

@@ -702,6 +702,7 @@ func (m *model) writeCommand(input string) {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	previousMode := m.mode
+	previousTheme := m.themeVersion
 	footerRows := len(m.cachedFooter())
 	previousLayout := m.layout(footerRows)
 	previousPage := m.page
@@ -937,7 +938,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	m.keepSelectionVisible()
 	row, selected := m.selected()
-	if m.focusedDetails() && (previousEntry != row || previousWidth != m.output.Width()) {
+	if m.focusedDetails() && (previousEntry != row || previousWidth != m.output.Width() || previousTheme != m.themeVersion) {
 		_, body, _ := m.renderedSummary(m.output.Width())
 		m.output.SetContent(body)
 		if !sameEntry(previousEntry, row) {

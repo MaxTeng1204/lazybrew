@@ -71,7 +71,9 @@ Panes with more content than fits show a scrollbar on their right edge.
   and reverses the selected row. Dracula, Tokyo Night, Nord, Gruvbox, Kanagawa,
   Rosé Pine and Catppuccin adapt to light and dark backgrounds. Preview with
   **↑/↓**, save with **Enter**, or cancel with **Esc**. You can also click a
-  theme or press its number to save it immediately.
+  theme or press its number to save it immediately. Each row previews the
+  [theme colors](docs/themes.md) for focus, shortcuts, labels, the title,
+  success, warnings and errors.
 - **Startup:** a short checklist while it reads your packages. **Esc** or
   **Enter** skips it.
 
