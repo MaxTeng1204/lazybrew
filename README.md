@@ -35,6 +35,7 @@ Press **?** in the app for every shortcut. The main ones:
 | **Enter** | Package info; again for Homebrew’s full `brew info` |
 | **d** / **D** | Dependency tree / installed dependents of a formula |
 | **S** | Sort popup |
+| **T** | Preview and choose a theme |
 | **H** / **B** | Open the package’s homepage / its page on formulae.brew.sh (a tap package opens the tap’s GitHub repo) |
 | **Ctrl+O** / **o** | Focus Details / Command log |
 | **Ctrl+R** | Reload the current tab |
@@ -66,6 +67,13 @@ Panes with more content than fits show a scrollbar on their right edge.
   whole catalog. If the analytics download fails, the startup step shows
   **Failed**, Discover lists the whole catalog (a few seconds), and **Ctrl+R**
   retries.
+- **Theme (T)** defaults to Terminal, which uses your terminal’s ANSI colors
+  and reverses the selected row. Dracula, Tokyo Night, Nord, Gruvbox, Kanagawa,
+  Rosé Pine and Catppuccin adapt to light and dark backgrounds. Preview with
+  **↑/↓**, save with **Enter**, or cancel with **Esc**. You can also click a
+  theme or press its number to save it immediately. Each row previews the
+  [theme colors](docs/themes.md) for focus, shortcuts, labels, the title,
+  success, warnings and errors.
 - **Startup:** a short checklist while it reads your packages. **Esc** or
   **Enter** skips it.
 

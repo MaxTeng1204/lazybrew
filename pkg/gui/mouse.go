@@ -13,6 +13,9 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		m.clickSort(msg)
 		return nil
 	}
+	if m.mode == themeMode && msg.Button == tea.MouseLeft && m.fitsTerminal() {
+		return m.clickTheme(msg)
+	}
 	if msg.Button != tea.MouseLeft || m.running || m.mode == helpMode || !m.fitsTerminal() ||
 		msg.X < 0 || msg.X >= m.width || msg.Y < 0 || msg.Y >= m.height {
 		return nil
@@ -78,7 +81,7 @@ func (m *model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 }
 
 func (m *model) handleWheel(msg tea.MouseWheelMsg, l layout) {
-	if !m.fitsTerminal() || m.mode == sortingMode || msg.X < 0 || msg.X >= m.width {
+	if !m.fitsTerminal() || m.mode == sortingMode || m.mode == themeMode || msg.X < 0 || msg.X >= m.width {
 		return
 	}
 	delta := m.output.MouseWheelDelta

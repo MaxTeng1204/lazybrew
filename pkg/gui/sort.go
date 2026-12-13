@@ -211,7 +211,7 @@ func (m model) sortPopup() string {
 		}
 		lines = append(lines, line)
 	}
-	lines = append(lines, "", m.theme.highlight().Render("Enter")+" apply · "+m.theme.highlight().Render("Esc/q/S")+" close")
+	lines = append(lines, "", m.theme.shortcut().Render("Enter")+" apply · "+m.theme.shortcut().Render("Esc/q/S")+" close")
 	return m.panel("Sort "+strings.ToLower(pageNames[m.page]), strings.Join(lines, "\n"), width, height, true)
 }
 

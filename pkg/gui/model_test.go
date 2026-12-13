@@ -230,7 +230,8 @@ func TestSearchBarCentersPromptAndHidesHintOnFocus(t *testing.T) {
 		}
 		center := 2 + size.searchRows/2
 		idle := strings.Split(m.render(), "\n")[center]
-		if !strings.Contains(ansi.Strip(idle), "/ Search packages") || !strings.Contains(idle, "\x1b[2mSearch packages") {
+		muted := lipgloss.NewStyle().Foreground(m.theme.border).Faint(m.theme.border == nil).Render("Search packages")
+		if !strings.Contains(ansi.Strip(idle), "/ Search packages") || !strings.Contains(idle, muted) {
 			t.Errorf("at height %d the center row should show a muted hint: %q", size.height, idle)
 		}
 		m = click(m, size.width-2, center)
